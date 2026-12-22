@@ -16,7 +16,7 @@ type Created struct {
 	Created bool     `json:"created"`
 }
 
-// NewTask never creates twice: the same ticket or an open task without one and with the same title is returned.
+// NewTask never creates twice: ticket keys are global, open unticketed titles are local to a profile.
 func (a *App) NewTask(ctx context.Context, title, ticket, profile string) (Created, error) {
 	title = strings.TrimSpace(title)
 	ticket = normTicket(ticket)
@@ -47,7 +47,7 @@ func (a *App) NewTask(ctx context.Context, title, ticket, profile string) (Creat
 		if ticket != "" {
 			existing, err = tx.TaskByTicket(ticket)
 		} else {
-			existing, err = tx.ActiveTaskByTitle(title)
+			existing, err = tx.ActiveTaskByTitle(title, profile)
 		}
 		if err == nil {
 			out.Task, err = a.taskView(tx, existing)
@@ -150,7 +150,7 @@ func (a *App) RenameTask(ctx context.Context, taskRef, title string) (TaskView, 
 		if t.Title == title {
 			return "", nil, nil
 		}
-		switch other, err := tx.ActiveTaskByTitle(title); {
+		switch other, err := tx.ActiveTaskByTitle(title, t.Profile); {
 		case err == nil && other.ID != t.ID:
 			return "", nil, usage("title \"%s\" is already taken by %s", title, other.Key())
 		case err != nil && !errors.Is(err, store.ErrNotFound):

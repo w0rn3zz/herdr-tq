@@ -168,3 +168,17 @@ func TestBoardOrder(t *testing.T) {
 		t.Fatalf("order %v, want %v", got, want)
 	}
 }
+
+func TestOpenTitlesAreScopedToProfile(t *testing.T) {
+	a := newApp(t)
+	ctx := context.Background()
+	a.cfg.Profiles["other"] = a.cfg.Profiles[a.cfg.DefaultProfile]
+	first := must(a.NewTask(ctx, "Upgrade", "", ""))(t)
+	second := must(a.NewTask(ctx, "Upgrade", "", "other"))(t)
+	again := must(a.NewTask(ctx, "Upgrade", "", "other"))(t)
+	if !second.Created || first.Task.Key == second.Task.Key || again.Created || again.Task.Key != second.Task.Key {
+		t.Fatal("expected one open task per profile")
+	}
+	must(a.RenameTask(ctx, second.Task.Key, "Temporary"))(t)
+	must(a.RenameTask(ctx, second.Task.Key, "Upgrade"))(t)
+}

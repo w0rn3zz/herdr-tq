@@ -24,7 +24,25 @@ board says *needs me*.
 
 ![Tasks](docs/images/tasks.png)
 
-## Install
+## Project board in this fork
+
+Build from this checkout with Go 1.27.4 or newer. Run `mkdir -p ~/.local/bin`, then
+`go build -ldflags "-X go.asvdev.tech/herdr-tq/internal/cli.version=dev" -o ~/.local/bin/tq ./cmd/tq`
+and `~/.local/bin/tq setup`. Repeat after pulling updates. The upstream installer replaces this build.
+
+Each profile in `~/.config/tq/config.toml` appears as a project. For example, add this section
+to create a project using the bundled Codex agent definition.
+
+```toml
+[profiles.sample]
+agent = "codex"
+```
+
+Open the board and choose a project or All projects. The choice applies to both views and
+persists across openings. New task creates a backlog item in the chosen profile without
+starting an agent. Projects share one registry. Assign repositories and routes per subtask.
+
+## Install upstream
 
 Requirements: macOS or Linux, Herdr app, git, and Claude Code or Codex.
 

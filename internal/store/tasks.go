@@ -99,8 +99,8 @@ func (t *Tx) TaskByTicket(key string) (Task, error) {
 	return scanTask(t.queryRow(`SELECT `+taskCols+` FROM tasks WHERE upper(ticket) = ?`, strings.ToUpper(key)))
 }
 
-func (t *Tx) ActiveTaskByTitle(title string) (Task, error) {
-	return scanTask(t.queryRow(`SELECT `+taskCols+` FROM tasks WHERE title = ? AND ticket IS NULL AND status != 'done'`, title))
+func (t *Tx) ActiveTaskByTitle(title, profile string) (Task, error) {
+	return scanTask(t.queryRow(`SELECT `+taskCols+` FROM tasks WHERE title = ? AND profile = ? AND ticket IS NULL AND status != 'done'`, title, profile))
 }
 
 func (t *Tx) Tasks(includeDone bool) ([]Task, error) {

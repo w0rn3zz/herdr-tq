@@ -6,6 +6,11 @@ import { exec, home, props, theme, settings, notify, watchFolder, window, run, r
 
 // Russian UI texts keyed by the English source string; {0}, {1}… are positional arguments of tr().
 const RU = {
+  "Choose a project": "Выберите проект",
+  "All projects": "Все проекты",
+  "+ New task": "+ Новая задача",
+  "New task": "Новая задача",
+  "Create": "Создать",
   "Could not open {0}": "Не удалось открыть {0}",
   "The subtask starts only after: {0}": "Подзадача начнётся только после: {0}",
   "You can wait or move it deliberately.": "Можно подождать или перенести осознанно.",
@@ -241,6 +246,8 @@ export default class Board extends View {
     this.uiFile = `${home()}/.config/tq/board-ui.json`;
     this.uiText = null;
     this.filter = null;
+    this.project = "";
+    this.draft = null;
     this.sel = p.selected ? { key: p.selected, suffix: p.suffix } : null;
     this.board = null;
     this.error = null;
@@ -260,6 +267,8 @@ export default class Board extends View {
 
   // gpui takes a placeholder only at creation, so inputs are rebuilt when the language changes.
   makeInputs() {
+    this.newTitle = InputState.new({ placeholder: tr("Title") });
+    this.newTitle.on("submit", (_e, cx) => this.createTask(cx));
     this.reason = InputState.new({ placeholder: tr("Why") });
     this.reason.on("submit", (_e, cx) => this.confirmModal(cx));
     this.obsEdit = TextareaState.new({ rows: 3, placeholder: tr("What to check: metrics, logs, observation window") });
@@ -276,13 +285,14 @@ export default class Board extends View {
         const ui = JSON.parse(this.uiText ?? "{}");
         if (!forcedView && (ui.view === "tasks" || ui.view === "lanes")) this.view = ui.view;
         this.fullCols = ui.fullCols === true;
+        if (!this.sel && !this.demo && typeof ui.project === "string") this.project = ui.project;
         cx.notify();
       } catch { /* no file or a broken one: default view */ }
     });
   }
 
   saveUi(cx) {
-    const text = JSON.stringify({ view: this.view, fullCols: this.fullCols }) + "\n";
+    const text = JSON.stringify({ view: this.view, fullCols: this.fullCols, project: this.project }) + "\n";
     cx.spawn(async () => {
       try {
         await writeTextFile(this.uiFile, text, this.uiText);
@@ -371,7 +381,7 @@ export default class Board extends View {
   act(cx, args, title, answered) {
     return this.later(cx, async (cx) => {
       const r = await this.tq([...args, "--json"]);
-      answered?.(r);
+      answered?.(r, cx);
       if (r.code === 3 && r.body?.error) {
         this.modal = { title, args, violations: r.body.error.violations ?? [] };
         this.reason.focus?.();
@@ -412,7 +422,8 @@ export default class Board extends View {
   // Esc closes in order: warning dialog, move confirmation, panel.
   onKey(e, cx) {
     if (e.key !== "escape") return;
-    if (this.startAsk) this.startAsk = null;
+    if (this.draft) this.closeDraft(cx);
+    else if (this.startAsk) this.startAsk = null;
     else if (this.modal) this.closeModal();
     else if (this.editing) { this.editing = null; this.handle.focus(); }
     else if (this.renaming) { this.renaming = null; this.handle.focus(); }
@@ -500,7 +511,7 @@ export default class Board extends View {
 
   // Order does not depend on recency, otherwise a lane jumps away from the cursor after a move.
   tasks() {
-    const all = this.board?.tasks ?? [];
+    const all = this.projectTasks();
     const pos = new Map(all.map((x, i) => [x.key, i])); // tq's own order
     const group = (x) => (x.labels.needs_me ? 0 : x.labels.closable ? 1 : x.labels.stale ? 2 : 3);
     const filtered = this.filter ? all.filter((t) => t.labels[this.filter]) : [...all];
@@ -602,6 +613,7 @@ export default class Board extends View {
       .on_window_mouse_up("left", (_e, cx) => this.onRelease(cx));
 
     root.child(this.header(t));
+    if (this.board && !this.demo) root.child(this.projectBar(t));
     if (this.watchOpen && this.board?.watch?.errors?.length) root.child(this.watchErrors(t));
     if (this.error) root.child(div().p(16).text_color(t.blocked).child(tr("Could not read the board: {0}", this.error)));
     if (this.board) {
@@ -617,14 +629,95 @@ export default class Board extends View {
     }
     if (this.drag && this.pos) root.child(this.ghost(t));
     if (this.modal) root.child(this.modalView(t));
+    if (this.draft) root.child(this.newTaskDialog(t));
     if (this.startAsk) root.child(this.startAskView(t));
     return root;
+  }
+
+  projects() {
+    return Object.keys(this.board?.profiles ?? {}).sort();
+  }
+
+  currentProject() {
+    return this.projects().includes(this.project) ? this.project : "";
+  }
+
+  projectTasks() {
+    const tasks = this.board?.tasks ?? [];
+    const project = this.currentProject();
+    return project ? tasks.filter((task) => task.profile === project) : tasks;
+  }
+
+  projectTabs(t, id, names, active, pick) {
+    return h_flex().id(id).flex_1().min_w(0).h(32)
+      .overflow_x_scroll().items_center().gap(4).children(names.map((name, i) =>
+        this.button(t, id + "-" + i, name ? capital(name) : tr("All projects"),
+          active === name ? "primary" : "", (cx) => pick(cx, name))));
+  }
+
+  projectBar(t) {
+    const projects = this.projects();
+    const active = this.currentProject();
+    return h_flex().px(16).h(44).gap(12).flex_none().items_center().border_b(1).border_color(t.border).bg(t.chrome)
+      .child(this.projectTabs(t, "projects", ["", ...projects], active, (cx, name) => {
+        this.project = name;
+        this.select(cx, null);
+        this.saveUi(cx);
+      }))
+      .when(projects.length > 0, (el) => el.child(this.button(t, "new-task", tr("+ New task"), "", (cx) => {
+        this.draft = { project: active || (projects.length === 1 ? projects[0] : "") };
+        this.newTitle.set_value("");
+        this.newTitle.focus();
+        cx.notify();
+      })));
+  }
+
+  closeDraft(cx) {
+    if (this.draft?.sent) return;
+    this.draft = null;
+    this.handle.focus();
+    cx.notify();
+  }
+
+  createTask(cx) {
+    const draft = this.draft;
+    const title = this.newTitle.value().trim();
+    if (!title || !draft?.project || draft.sent) return;
+    draft.sent = true;
+    return this.act(cx, ["new", title, "--profile", draft.project], "", (r, cx) => {
+      draft.sent = false;
+      if (r.code !== 0) return;
+      this.draft = null;
+      this.handle.focus();
+      this.project = draft.project;
+      this.filter = null;
+      this.view = "tasks";
+      this.saveUi(cx);
+      this.select(cx, r.body?.task ? { key: r.body.task.key } : null);
+    });
+  }
+
+  newTaskDialog(t) {
+    const close = (cx) => this.closeDraft(cx);
+    return this.dialog(t, "new-task-dialog", 460, close, [
+      div().text_size(16).font_semibold().child(tr("New task")),
+      div().text_size(12).text_color(t.muted).child(tr("Choose a project")),
+      h_flex().h(32).child(this.projectTabs(t, "draft-projects", this.projects(), this.draft.project, (cx, name) => {
+        if (!this.draft.sent) this.draft.project = name;
+        this.newTitle.focus();
+        cx.notify();
+      })),
+      this.input(t, this.newTitle),
+      h_flex().gap(8).child(div().flex_1())
+        .child(this.button(t, "draft-cancel", tr("Cancel"), "", close))
+        .child(this.button(t, "draft-create", tr("Create"), "primary", (cx) => this.createTask(cx))),
+    ]);
   }
 
   header(t) {
     const tabs = [["tasks", tr("Tasks")], ["lanes", tr("Subtasks")]];
     const counts = { needs_me: 0, closable: 0, stale: 0, paused: 0 };
-    for (const x of this.board?.tasks ?? []) {
+    for (const x of this.projectTasks()) {
       if (x.status === "done") continue;
       for (const k of Object.keys(counts)) if (x.labels[k]) counts[k]++;
     }
@@ -779,6 +872,7 @@ export default class Board extends View {
       .on_click((_e, cx) => this.clickCard(cx, { key: task.key }))
       .child(h_flex().gap(6).items_center()
         .child(div().text_size(11).text_color(t.muted).font_semibold().child(task.key))
+        .when(!this.currentProject() && task.profile, (el) => el.child(this.chip(t, capital(task.profile))))
         .child(div().flex_1())
         .children(this.labelPills(t, task)))
       .child(div().text_size(13).font_semibold().child(task.title));
@@ -884,7 +978,8 @@ export default class Board extends View {
       .on_click((_e, cx) => this.clickCard(cx, { key: task.key, suffix: s.suffix }))
       .child(h_flex().gap(6).items_center()
         .child(div().text_size(11).text_color(t.dim).font_semibold().child(String(s.order)))
-        .child(this.chip(t, s.suffix)))
+        .child(this.chip(t, s.suffix))
+        .when(!this.currentProject() && task.profile, (el) => el.child(this.chip(t, capital(task.profile)))))
       .child(div().text_size(12).child(s.title))
       .child(h_flex().gap(6).items_start()
         .child(div().pt(4).child(this.dot(t[st.tone] ?? t.muted)))
