@@ -73,3 +73,85 @@ func TestProjectInference(t *testing.T) {
 		}
 	}
 }
+
+func TestProjectFolderOwnership(t *testing.T) {
+	setup(t)
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	child := filepath.Join(root, "nested")
+	clone := filepath.Join(child, "service")
+	if err := exec.Command("git", "init", "-q", clone).Run(); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(root)
+	mustRun(t, "project", "new", "Parent", "--path", ".")
+	mustRun(t, "new", "Root")
+	mustRun(t, "project", "new", "Nested", "--path", child)
+	if _, code := run(t, "project", "new", "Duplicate", "--path", child); code == 0 {
+		t.Fatal("duplicate path")
+	}
+	mustRun(t, "project", "new", "Manual")
+	t.Chdir(clone)
+	mustRun(t, "new", "Nearest")
+	mustRun(t, "project", "repo", "add", "manual", ".")
+	mustRun(t, "new", "Linked")
+	mustRun(t, "new", "Explicit", "--project", "parent")
+	mustRun(t, "new", "Loose", "--no-project")
+	if got := mustRun(t, "project", "repos", "nested"); got != "" {
+		t.Fatalf("double ownership: %s", got)
+	}
+	mustRun(t, "project", "repo", "remove", "manual", ".")
+	mustRun(t, "project", "path", "nested", "--clear")
+	mustRun(t, "new", "Fallback")
+	mustRun(t, "project", "path", "parent", "--clear")
+	if got := mustRun(t, "project", "current", "--json"); got != "null\n" {
+		t.Fatal(got)
+	}
+	for k, want := range map[string]string{"1": "parent", "2": "nested", "3": "manual", "4": "parent", "5": "", "6": "parent"} {
+		if got := show(t, k).Project; got != want {
+			t.Errorf("%s: got %q want %q", k, got, want)
+		}
+	}
+}
+
+func TestProjectDiscoveryAndShortNames(t *testing.T) {
+	setup(t)
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustRun(t, "project", "new", "Demo")
+	mustRun(t, "project", "path", "demo", root)
+	mustRun(t, "new", "Task", "--project", "demo")
+	initRepo := func(rel string) string {
+		path := filepath.Join(root, rel)
+		if err := exec.Command("git", "init", "-q", path).Run(); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	api := initRepo("services/api")
+	web := initRepo("web")
+	mustRun(t, "sub", "add", "1", "code", "Build", "--repo", "api")
+	if got := show(t, "1").Subtasks[0].Repo; got != api {
+		t.Fatal(got)
+	}
+	mustRun(t, "sub", "update", "1/code", "--repo", "web")
+	if got := show(t, "1").Subtasks[0].Repo; got != web {
+		t.Fatal(got)
+	}
+	initRepo("other/api")
+	if _, code := run(t, "sub", "update", "1/code", "--repo", "api"); code == 0 {
+		t.Fatal("ambiguous name")
+	}
+	if _, code := run(t, "sub", "add", "1", "missing", "Test", "--repo", "unknown"); code == 0 {
+		t.Fatal("missing name")
+	}
+	var summary projectSummary
+	if err := json.Unmarshal([]byte(mustRun(t, "project", "show", "demo", "--json")), &summary); err != nil || len(summary.Repos) != 3 || summary.Active != 1 || summary.Path != root {
+		t.Fatalf("%+v %v", summary, err)
+	}
+	mustRun(t, "sub", "update", "1/code", "--repo", api)
+}

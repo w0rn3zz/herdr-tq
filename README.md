@@ -32,7 +32,7 @@ and `~/.local/bin/tq setup`. Repeat after pulling updates. The upstream installe
 
 Projects group tasks independently of agent profiles. Press P or click All projects to
 search, create or select a project. Use the ellipsis beside its name to rename it,
-choose a color, link local Git repositories or archive it. Archiving keeps the tasks
+choose a color, select a root folder, link extra clones or archive it. Archiving keeps the tasks
 visible in All projects. Restore a project from Archived projects.
 
 Press N or click + to create a task. All projects defaults to No project. In a project
@@ -40,15 +40,28 @@ the form selects it for you. Click the project in a task's details to move it.
 These actions never launch an agent.
 
 ```sh
-tq project new "Example App"
-tq project repo add example-app /path/to/clone
+tq project new "Example App" --path ~/src/example
+tq project current
+tq project show example-app
+tq project repos example-app
+tq project repo add example-app /path/to/external/clone
 tq new "Check the build" --project example-app
 tq new "Read the docs" --no-project
 tq list --project example-app
 tq list --no-project
 ```
 
-In a linked checkout, CLI creation infers the project unless overridden. Project keys
+Set or replace the root with `tq project path example-app .` and detach it with
+`tq project path example-app --clear`. Explicit project flags win, then a linked clone,
+then the closest active project folder. No match leaves tasks unassigned.
+
+Discovery runs on demand. It walks grouping folders, skips hidden directories, symlinks,
+node_modules and vendor, and stops at each checkout. Link extra clones manually as needed.
+Use a unique checkout name with `tq sub add L-1 api "Fix API" --repo example-api`
+or `tq sub update L-1/api --repo example-api`. Use a full path for duplicate names.
+The board keeps its explicit project selection independent of the window's working directory.
+
+Project keys
 stay stable across renames. Each clone can belong to one project. Linking a repository
 does not grant trust or select the code target for a subtask.
 

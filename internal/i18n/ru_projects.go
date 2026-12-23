@@ -2,6 +2,16 @@ package i18n
 
 func init() {
 	register("ru", map[string]string{
+		"<project> [<path>]":                   "<проект> [<путь>]",
+		"folder already belongs to project %q": "папка уже принадлежит проекту %q",
+		"not a folder: %s":                     "это не папка: %s",
+		"No project":                           "Без проекта",
+		"Folder: %s":                           "Папка: %s",
+		"Repositories: %d":                     "Репозитории: %d",
+		"Active tasks: %d":                     "Активные задачи: %d",
+		"Completed tasks: %d":                  "Завершённые задачи: %d",
+		"multiple repositories named %q, use a full path":                  "несколько репозиториев с именем %q, укажите полный путь",
+		"repository %q not found in project %s, use a full path or ./path": "репозиторий %q не найден в проекте %s, укажите полный путь или ./путь",
 		"<project> <hex>":               "<проект> <hex>",
 		"expected a color like #3478FF": "укажите цвет в формате #3478FF",
 		"Projects":                      "Проекты",

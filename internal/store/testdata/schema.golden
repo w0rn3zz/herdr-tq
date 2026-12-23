@@ -1,5 +1,7 @@
 CREATE INDEX events_task ON events(task_id, id);
 
+CREATE UNIQUE INDEX project_path ON projects(path) WHERE path <> '';
+
 CREATE UNIQUE INDEX runs_one_active ON runs(sub_id) WHERE status = 'running';
 
 CREATE INDEX tasks_project ON tasks(project);
@@ -51,7 +53,7 @@ CREATE TABLE projects (
     name TEXT NOT NULL,
     color TEXT NOT NULL DEFAULT '',
     archived INTEGER NOT NULL DEFAULT 0
-);
+, path TEXT NOT NULL DEFAULT '');
 
 CREATE TABLE prs (
   id           INTEGER PRIMARY KEY,

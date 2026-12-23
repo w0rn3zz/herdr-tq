@@ -3,13 +3,14 @@ package store
 type Project struct {
 	Key      string   `json:"key"`
 	Name     string   `json:"name"`
+	Path     string   `json:"path,omitempty"`
 	Color    string   `json:"color,omitempty"`
 	Archived bool     `json:"archived"`
 	Repos    []string `json:"repos"`
 }
 
 func (t *Tx) Projects() ([]Project, error) {
-	rows, err := t.query(`SELECT p.key,p.name,p.color,p.archived,coalesce(r.path,'') FROM projects p
+	rows, err := t.query(`SELECT p.key,p.name,p.path,p.color,p.archived,coalesce(r.path,'') FROM projects p
  LEFT JOIN project_repos r ON r.project=p.key ORDER BY p.name COLLATE NOCASE,p.key,r.path`)
 	if err != nil {
 		return nil, err
@@ -19,7 +20,7 @@ func (t *Tx) Projects() ([]Project, error) {
 	for rows.Next() {
 		var p Project
 		var path string
-		if err := rows.Scan(&p.Key, &p.Name, &p.Color, &p.Archived, &path); err != nil {
+		if err := rows.Scan(&p.Key, &p.Name, &p.Path, &p.Color, &p.Archived, &path); err != nil {
 			return nil, err
 		}
 		if len(out) == 0 || out[len(out)-1].Key != p.Key {
@@ -35,8 +36,8 @@ func (t *Tx) Projects() ([]Project, error) {
 }
 
 func (t *Tx) SaveProject(p Project) error {
-	_, err := t.exec(`INSERT INTO projects(key,name,color,archived) VALUES(?,?,?,?)
- ON CONFLICT(key) DO UPDATE SET name=excluded.name, color=excluded.color, archived=excluded.archived`, p.Key, p.Name, p.Color, p.Archived)
+	_, err := t.exec(`INSERT INTO projects(key,name,path,color,archived) VALUES(?,?,?,?,?)
+ ON CONFLICT(key) DO UPDATE SET name=excluded.name,path=excluded.path, color=excluded.color, archived=excluded.archived`, p.Key, p.Name, p.Path, p.Color, p.Archived)
 	return err
 }
 func (t *Tx) LinkRepo(key, path string, add bool) error {
@@ -46,4 +47,10 @@ func (t *Tx) LinkRepo(key, path string, add bool) error {
 	}
 	_, err := t.exec("DELETE FROM project_repos WHERE project=? AND path=?", key, path)
 	return err
+}
+
+func (t *Tx) ProjectCounts(key string) (active, done int, err error) {
+	err = t.queryRow(`SELECT count(*) FILTER (WHERE status != 'done'), count(*) FILTER (WHERE status = 'done')
+ FROM tasks WHERE project=?`, key).Scan(&active, &done)
+	return
 }

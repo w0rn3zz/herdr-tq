@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"go.asvdev.tech/herdr-tq/internal/app"
+	"go.asvdev.tech/herdr-tq/internal/i18n"
 	"go.asvdev.tech/herdr-tq/internal/store"
 )
 
@@ -29,22 +30,10 @@ func (r *runner) inferProject(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if !slices.ContainsFunc(ps, func(p store.Project) bool { return !p.Archived && len(p.Repos) > 0 }) {
-		return "", nil
-	}
-	root, err := repoRoot(ctx, ".")
-	if err != nil {
-		return "", nil
-	}
-	for _, p := range ps {
-		if !p.Archived && slices.Contains(p.Repos, root) {
-			return p.Key, nil
-		}
-	}
-	return "", nil
+	return currentProject(ctx, ps)
 }
 
-func (r *runner) project(ctx context.Context, cmd command, args []string, all, none bool) error {
+func (r *runner) project(ctx context.Context, cmd command, args []string, all, none bool, folder string, clear bool) error {
 	op := strings.TrimPrefix(cmd.name, "project ")
 	invalid := func() error { return usageErr("usage: %s", cmd.usage()) }
 	if op == "move" {
@@ -56,11 +45,34 @@ func (r *runner) project(ctx context.Context, cmd command, args []string, all, n
 		}
 		return r.task(r.app.MoveProject(ctx, args[0], args[1]))
 	}
+	var path *string
+	if op == "path" {
+		if clear && len(args) == 1 {
+			path = &folder
+		} else if !clear && len(args) == 2 && args[1] != "" {
+			folder = args[1]
+		} else {
+			return invalid()
+		}
+	}
+	if clear && folder != "" {
+		return invalid()
+	}
+	if clear {
+		path = &folder
+	}
+	if folder != "" {
+		resolved, err := canonicalFolder(folder)
+		if err != nil {
+			return err
+		}
+		path = &resolved
+	}
 	var ps []store.Project
 	var p store.Project
 	var err error
 	switch op {
-	case "list", "show":
+	case "list", "show", "repos", "current":
 		if len(args) != cmd.min {
 			return invalid()
 		}
@@ -68,15 +80,38 @@ func (r *runner) project(ctx context.Context, cmd command, args []string, all, n
 		if err != nil {
 			return err
 		}
-		if op == "show" {
+		if op == "current" {
+			key, err := currentProject(ctx, ps)
+			if err != nil {
+				return err
+			}
+			if key == "" {
+				if r.json {
+					r.print(nil)
+				} else {
+					fmt.Fprintln(r.out, i18n.T("No project"))
+				}
+				return nil
+			}
+			p, err = app.ProjectByKey(ps, key)
+			if err != nil {
+				return err
+			}
+		} else if op == "show" || op == "repos" {
 			p, err = app.ProjectByKey(ps, args[0])
+			if err != nil {
+				return err
+			}
+			return r.projectDetails(ctx, p, ps, op == "repos")
 		} else if !all {
 			ps = slices.DeleteFunc(ps, func(p store.Project) bool { return p.Archived })
 		}
 	case "new":
-		p, err = r.app.ChangeProject(ctx, op, "", strings.Join(args, " "))
+		p, err = r.app.EditProject(ctx, op, "", strings.Join(args, " "), path)
+	case "path":
+		p, err = r.app.EditProject(ctx, op, args[0], "", path)
 	case "rename", "color":
-		p, err = r.app.ChangeProject(ctx, op, args[0], strings.Join(args[1:], " "))
+		p, err = r.app.EditProject(ctx, op, args[0], strings.Join(args[1:], " "), path)
 	case "archive", "restore":
 		if len(args) != 1 {
 			return invalid()
@@ -115,6 +150,9 @@ func (r *runner) project(ctx context.Context, cmd command, args []string, all, n
 			fmt.Fprint(r.out, "  [×]")
 		}
 		fmt.Fprintln(r.out)
+		if item.Path != "" {
+			fmt.Fprintln(r.out, "  "+item.Path)
+		}
 		for _, repo := range item.Repos {
 			fmt.Fprintln(r.out, "  "+repo)
 		}

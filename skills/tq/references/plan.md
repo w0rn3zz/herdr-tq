@@ -7,13 +7,20 @@ Write to the registry only through `tq` (`tq --help`). Read with `tq show <task>
 - Inspect `tq project list --json`, `tq project show <key> --json` and `tq list --project <key> --json`.
   Use `--all` for archived projects or completed tasks. Use `tq list --no-project --json` for loose tasks.
 - An explicit project wins. Use `tq new "Title" --project <key> --json` or `--no-project`.
-  With neither flag, new and import infer the active project from the current Git clone,
-  including linked worktrees. Without a match they leave the task unassigned.
+  With neither flag, new and import use a linked clone first, then the closest active
+  project folder, otherwise no project. Check `tq project current --json` in the relevant
+  directory. It returns null outside projects. Use the explicit key when working elsewhere.
 - Projects group tasks. Keep the agent profile independent. Choose the subtask clone from
   the linked repositories according to the request. Ask if ambiguous. Read its AGENTS.md.
   Linking a clone never grants trust. Never start a session just to assign a project.
-- On request, use `tq project new "Name" --json`, keep its returned key, then
-  `tq project repo add <key> <clone>`. Use repo remove to unlink. One clone belongs to one project.
+- On request, use `tq project new "Name" --path <folder> --json` and keep its returned key.
+  The folder is optional. Set or change it with `tq project path <key> <folder>` and detach
+  with `tq project path <key> --clear`. This never moves files or changes existing subtask paths.
+- Use `tq project repos <key> --json` for current checkout paths, including manually linked
+  clones. List and current expose only manual links in repos. For additional clones use
+  `tq project repo add <key> <clone>` or repo remove to unlink.
+- For sub add and sub update, `--repo <basename>` resolves against the task's project.
+  Use an absolute path for duplicate names. Check the repository instructions before editing.
 - Move with `tq project move <task> <key>` or `tq project move <task> --no-project`.
   Inspect the returned task before reporting success. An existing ticket keeps its original assignment.
 - Rename with `tq project rename <key> "Name"`. Keys stay stable. Set a color with

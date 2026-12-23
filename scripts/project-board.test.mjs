@@ -53,3 +53,20 @@ test("All defaults to unassigned even if the CLI runs in a linked repository", (
   assert.equal(b.projectTasks().length, 1);
   assert.equal(b.projectTasks()[0].key, "a");
 });
+
+test("the project editor saves a folder with the name and supports clearing it", () => {
+  const b = new Board();
+  const calls = [];
+  b.changeProject = (_, args) => calls.push([...args]);
+  b.projectTitle = { value: () => "Demo" };
+  b.projectFolder = { value: () => "/src/demo" };
+  b.picker = { edit: {} };
+  b.saveProject();
+  b.picker.edit = { key: "demo", path: "/src/demo" };
+  b.projectFolder = { value: () => "" };
+  b.saveProject();
+  assert.deepEqual(calls, [
+    ["new", "--path", "/src/demo", "--", "Demo"],
+    ["rename", "demo", "--clear", "--", "Demo"],
+  ]);
+});

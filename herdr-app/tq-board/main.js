@@ -1,6 +1,6 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, TextView } from "gpui-base";
-import { exec, home, props, theme, settings, notify, watchFolder, window, run, readTextFile, writeTextFile, closeOverlay } from "herdr";
+import { exec, pickFolder, home, props, theme, settings, notify, watchFolder, window, run, readTextFile, writeTextFile, closeOverlay } from "herdr";
 
 // The board is only a view: data comes from `tq board`, actions are tq commands. Transition rules live in tq.
 
@@ -13,7 +13,12 @@ const RU = {
   "Project name": "Название проекта",
   "Find a project": "Найти проект",
   "Repository path": "Путь к репозиторию",
-  "Repositories": "Репозитории",
+  "Project folder": "Папка проекта",
+  "Optional folder": "Путь к папке (необязательно)",
+  "Browse": "Выбрать",
+  "Linked repositories": "Привязанные вручную",
+  "Repositories found: {0}": "Найдено репозиториев: {0}",
+  "Could not read the folder": "Не удалось прочитать папку",
   "Archive": "В архив",
   "Archived projects": "Архив",
   "Restore": "Восстановить",
@@ -281,6 +286,9 @@ export default class Board extends View {
     this.findProject.on("change", (_e, cx) => cx.notify());
     this.projectTitle = InputState.new({ placeholder: tr("Project name") });
     this.projectTitle.on("submit", (_e, cx) => this.saveProject(cx));
+    this.projectFolder = InputState.new({ placeholder: tr("Optional folder") });
+    this.projectFolder.on("submit", (_e, cx) => this.saveProject(cx));
+    this.projectFolder.on("change", (_e, cx) => cx.notify());
     this.repoPath = InputState.new({ placeholder: tr("Repository path") });
     this.repoPath.on("submit", (_e, cx) => this.linkRepo(cx));
     this.newTitle = InputState.new({ placeholder: tr("Title") });
@@ -726,9 +734,35 @@ export default class Board extends View {
   editProject(cx, project) {
     this.picker.edit = project || {};
     this.projectTitle.set_value(project?.name ?? "");
+    this.projectFolder.set_value(project?.path ?? "");
+    this.countRepos(cx);
     this.repoPath.set_value("");
     this.projectTitle.focus();
     cx.notify();
+  }
+
+  countRepos(cx) {
+    const picker = this.picker;
+    const project = picker.edit;
+    if (!project.key) return;
+    picker.count = null;
+    cx.spawn(async (cx) => {
+      const r = await this.tq(["project", "repos", project.key, "--json"]);
+      if (this.picker !== picker || picker.edit !== project) return;
+      picker.count = r.code === 0 && Array.isArray(r.body) ? r.body.length : -1;
+      cx.notify();
+    });
+  }
+
+  browseProject(cx) {
+    const picker = this.picker;
+    cx.spawn(async (cx) => {
+      const folder = await pickFolder({ prompt: tr("Browse") });
+      if (folder && this.picker === picker) {
+        this.projectFolder.set_value(folder);
+        cx.notify();
+      }
+    });
   }
 
   changeProject(cx, args) {
@@ -745,6 +779,7 @@ export default class Board extends View {
       }
       if (["color", "repo"].includes(args[0])) {
         picker.edit = r.body;
+        this.countRepos(cx);
         this.repoPath.set_value("");
       } else this.closePicker(cx);
     });
@@ -753,7 +788,10 @@ export default class Board extends View {
   saveProject(cx) {
     const name = this.projectTitle.value().trim();
     const key = this.picker?.edit?.key;
-    if (name) return this.changeProject(cx, key ? ["rename", key, "--", name] : ["new", "--", name]);
+    const folder = this.projectFolder.value().trim();
+    const args = key ? ["rename", key] : ["new"];
+    if (folder !== (this.picker.edit.path ?? "")) args.push(...(folder ? ["--path", folder] : ["--clear"]));
+    if (name) return this.changeProject(cx, [...args, "--", name]);
   }
 
   linkRepo(cx) {
@@ -767,13 +805,22 @@ export default class Board extends View {
     const rows = [
       div().text_size(16).font_semibold().child(p.key ? tr("Edit project") : tr("New project")),
       this.input(t, this.projectTitle),
+      div().text_color(t.muted).child(tr("Project folder")),
+      h_flex().gap(6).items_center()
+        .child(div().flex_1().min_w(0).child(this.input(t, this.projectFolder)))
+        .child(this.button(t, "browse-project", tr("Browse"), "", (cx) => this.browseProject(cx))),
+
     ];
     if (p.key) {
+      if (this.picker.count != null && this.projectFolder.value() === (p.path ?? "")) {
+        rows.push(div().text_size(12).text_color(t.muted).child(this.picker.count < 0
+          ? tr("Could not read the folder") : tr("Repositories found: {0}", this.picker.count)));
+      }
       rows.push(h_flex().gap(10).children(["#60A5FA", "#34D399", "#FBBF24", "#F87171", "#A78BFA", "#F472B6"].map((color) =>
         div().id("color-" + color).size(20).rounded(10).bg(color).cursor_pointer().border_2()
           .border_color(p.color === color ? t.foreground : t.popover)
           .on_click((_e, cx) => this.changeProject(cx, ["color", p.key, color])))));
-      rows.push(div().text_color(t.muted).child(tr("Repositories")));
+      rows.push(div().text_color(t.muted).child(tr("Linked repositories")));
       if (p.repos.length) rows.push(v_flex().id("repos").max_h(128).overflow_y_scrollbar().gap(4).children(p.repos.map((path, i) =>
         h_flex().items_center().gap(6).child(div().flex_1().min_w(0).truncate().child(tildePath(path)))
           .child(this.button(t, "unlink-" + i, "×", "", (cx) => this.changeProject(cx, ["repo", "remove", p.key, path]))))));

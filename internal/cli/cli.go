@@ -285,33 +285,35 @@ func (r *runner) dispatch(ctx context.Context, args []string) error {
 	}
 	c := newCmd(name)
 	var (
-		ticket  = c.fs.String("ticket", "", "")
-		project = c.fs.String("project", "", "")
-		none    = c.fs.Bool("no-project", false, "")
-		profile = c.fs.String("profile", "", "")
-		reason  = c.fs.String("reason", "", "")
-		until   = c.fs.String("until", "", "")
-		route   = c.fs.String("route", "", "")
-		note    = c.fs.String("note", "", "")
-		repo    = c.fs.String("repo", "", "")
-		all     = c.fs.Bool("all", false, "")
-		limit   = c.fs.Int("n", 30, "")
-		answer  = c.fs.String("answer", "", "")
-		runID   = c.fs.Int64("run", 0, "")
-		trust   = c.fs.Bool("trust", false, "")
-		attach  = c.fs.Bool("attach", false, "")
-		fresh   = c.fs.Bool("new", false, "")
-		title   = c.fs.String("title", "", "")
-		order   = c.fs.Int("order", 0, "")
-		tpl     = c.fs.String("check-template", "", "")
-		text    = c.fs.String("check-text", "", "")
-		file    = c.fs.String("file", "", "")
-		toPrint = c.fs.Bool("print", false, "")
-		export  = c.fs.Bool("export", false, "")
-		commit  = c.fs.String("commit", "", "")
-		skip    multi
-		after   multi
-		drop    multi
+		ticket    = c.fs.String("ticket", "", "")
+		folder    = c.fs.String("path", "", "")
+		clearPath = c.fs.Bool("clear", false, "")
+		project   = c.fs.String("project", "", "")
+		none      = c.fs.Bool("no-project", false, "")
+		profile   = c.fs.String("profile", "", "")
+		reason    = c.fs.String("reason", "", "")
+		until     = c.fs.String("until", "", "")
+		route     = c.fs.String("route", "", "")
+		note      = c.fs.String("note", "", "")
+		repo      = c.fs.String("repo", "", "")
+		all       = c.fs.Bool("all", false, "")
+		limit     = c.fs.Int("n", 30, "")
+		answer    = c.fs.String("answer", "", "")
+		runID     = c.fs.Int64("run", 0, "")
+		trust     = c.fs.Bool("trust", false, "")
+		attach    = c.fs.Bool("attach", false, "")
+		fresh     = c.fs.Bool("new", false, "")
+		title     = c.fs.String("title", "", "")
+		order     = c.fs.Int("order", 0, "")
+		tpl       = c.fs.String("check-template", "", "")
+		text      = c.fs.String("check-text", "", "")
+		file      = c.fs.String("file", "", "")
+		toPrint   = c.fs.Bool("print", false, "")
+		export    = c.fs.Bool("export", false, "")
+		commit    = c.fs.String("commit", "", "")
+		skip      multi
+		after     multi
+		drop      multi
 	)
 	c.fs.Var(&skip, "skip", "")
 	c.fs.Var(&after, "after", "")
@@ -339,7 +341,14 @@ func (r *runner) dispatch(ctx context.Context, args []string) error {
 	}
 
 	if strings.HasPrefix(name, "project ") {
-		return r.project(ctx, cmd, pos, *all, *none)
+		return r.project(ctx, cmd, pos, *all, *none, *folder, *clearPath)
+	}
+	if (name == "sub add" || name == "sub update") && *repo != "" && *repo != "." && *repo != ".." && !strings.Contains(*repo, "/") {
+		ref, _, _ := strings.Cut(pos[0], "/")
+		*repo, err = r.resolveRepo(ctx, ref, *repo)
+		if err != nil {
+			return err
+		}
 	}
 	if *none && *project != "" {
 		return usageErr("choose either --project or --no-project")

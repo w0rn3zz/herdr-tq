@@ -47,6 +47,11 @@ func (a *App) Projects(ctx context.Context) ([]store.Project, error) {
 }
 
 func (a *App) ChangeProject(ctx context.Context, op, key, value string) (store.Project, error) {
+	return a.EditProject(ctx, op, key, value, nil)
+}
+
+// Apply name and folder changes in the same transaction.
+func (a *App) EditProject(ctx context.Context, op, key, value string, path *string) (store.Project, error) {
 	var p store.Project
 	err := a.store.Write(ctx, func(tx *store.Tx) error {
 		ps, err := tx.Projects()
@@ -59,7 +64,18 @@ func (a *App) ChangeProject(ctx context.Context, op, key, value string) (store.P
 				return err
 			}
 		}
+		if path != nil {
+			if *path != "" {
+				for _, other := range ps {
+					if other.Key != p.Key && other.Path == *path {
+						return usage("folder already belongs to project %q", other.Key)
+					}
+				}
+			}
+			p.Path = *path
+		}
 		switch op {
+		case "path":
 		case "new", "rename":
 			name := strings.TrimSpace(value)
 			slug := strings.Trim(separators.ReplaceAllString(strings.ToLower(name), "-"), "-_")
@@ -137,4 +153,13 @@ func (a *App) MoveProject(ctx context.Context, ref, key string) (TaskView, error
 		t.Project = key
 		return "task.project", map[string]any{"from": old, "to": key}, nil
 	})
+}
+
+func (a *App) ProjectCounts(ctx context.Context, key string) (active, done int, err error) {
+	err = a.store.Read(ctx, func(tx *store.Tx) error {
+		var e error
+		active, done, e = tx.ProjectCounts(key)
+		return e
+	})
+	return
 }
