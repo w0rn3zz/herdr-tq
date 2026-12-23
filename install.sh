@@ -1,10 +1,10 @@
 #!/bin/sh
 # Installs the latest tq release into ~/.local/bin (TQ_INSTALL_DIR overrides) and runs tq setup.
-# curl -fsSL https://raw.githubusercontent.com/asvdev-tech/herdr-tq/main/install.sh | sh
+# curl -fsSL https://raw.githubusercontent.com/w0rn3zz/herdr-tq/main/install.sh | sh
 set -eu
 
 dir=${TQ_INSTALL_DIR:-$HOME/.local/bin}
-url=https://github.com/asvdev-tech/herdr-tq/releases/latest/download
+url=https://github.com/w0rn3zz/herdr-tq/releases/latest/download
 
 case $(uname -s) in
   Darwin) os=darwin ;;

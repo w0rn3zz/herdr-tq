@@ -24,8 +24,8 @@ import (
 
 // Replaced in tests.
 var (
-	latestURL   = "https://github.com/asvdev-tech/herdr-tq/releases/latest"
-	downloadURL = "https://github.com/asvdev-tech/herdr-tq/releases/download"
+	latestURL   = "https://github.com/w0rn3zz/herdr-tq/releases/latest"
+	downloadURL = "https://github.com/w0rn3zz/herdr-tq/releases/download"
 	client      = &http.Client{Timeout: 2 * time.Minute}
 )
 

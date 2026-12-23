@@ -42,17 +42,16 @@ Open the board and choose a project or All projects. The choice applies to both 
 persists across openings. New task creates a backlog item in the chosen profile without
 starting an agent. Projects share one registry. Assign repositories and routes per subtask.
 
-## Install upstream
+## Install this fork
 
 Requirements: macOS or Linux, Herdr app, git, and Claude Code or Codex.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/asvdev-tech/herdr-tq/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/w0rn3zz/herdr-tq/main/install.sh | sh
 ```
 
 The script downloads the latest release for your system, checks its checksum, puts `tq` into `~/.local/bin`
-and runs `tq setup`. With Go 1.27+ you can build it instead:
-`go install go.asvdev.tech/herdr-tq/cmd/tq@latest && tq setup`.
+and runs `tq setup`. For a local development build, follow the instructions above.
 
 Update with `tq selfupdate`: it installs the latest release in place of the current binary and reruns
 `tq setup`.
