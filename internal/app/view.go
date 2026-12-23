@@ -74,6 +74,7 @@ type CheckView struct {
 }
 
 type TaskView struct {
+	Project        string           `json:"project,omitempty"`
 	AgentsLeftOpen bool             `json:"agents_left_open,omitempty"` // a closed subtask still has an agent open
 	SessionTab     string           `json:"session_tab,omitempty"`      // open tab of the task session
 	StatusTitle    string           `json:"status_title"`
@@ -98,6 +99,7 @@ type TaskView struct {
 }
 
 type BoardView struct {
+	Projects    []store.Project         `json:"projects,omitempty"`
 	GeneratedAt time.Time               `json:"generated_at"`
 	Language    string                  `json:"language"` // board labels follow tq's language
 	Columns     []string                `json:"columns"`
@@ -149,7 +151,7 @@ func (a *App) taskView(tx *store.Tx, t store.Task) (TaskView, error) {
 		return TaskView{}, err
 	}
 	v := TaskView{
-		Key: t.Key(), LocalKey: t.LocalKey, StatusTitle: t.Status.Title(), Ticket: t.Ticket, Title: t.Title, Profile: t.Profile, Status: t.Status,
+		Key: t.Key(), LocalKey: t.LocalKey, StatusTitle: t.Status.Title(), Ticket: t.Ticket, Title: t.Title, Project: t.Project, Profile: t.Profile, Status: t.Status,
 		PausedUntil: t.PausedUntil, PauseReason: t.PauseReason, LastActivity: t.LastActivity, TicketStatus: t.TicketStatus,
 		Subtasks: []SubView{}, Checklist: []CheckView{}, Requests: requests, LoosePRs: []store.PR{},
 	}

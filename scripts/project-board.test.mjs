@@ -9,10 +9,10 @@ const Board = runInNewContext("(" + source.split("export default ")[1] + ")", { 
 
 test("project and status filters compose in both views without hiding orphaned tasks in All", () => {
   const b = new Board();
-  b.board = { profiles: { alpha: {}, beta: {} }, tasks: [
-    { profile: "alpha", key: "a", labels: { stale: true } },
-    { profile: "alpha", key: "b", labels: {} },
-    { profile: "beta", key: "c", labels: { stale: true } },
+  b.board = { projects: [{key:"alpha"}, {key:"beta"}], tasks: [
+    { project: "alpha", key: "a", labels: { stale: true } },
+    { project: "alpha", key: "b", labels: {} },
+    { project: "beta", key: "c", labels: { stale: true } },
   ] };
   for (const view of ["tasks", "lanes"]) {
     b.view = view;
@@ -28,7 +28,7 @@ test("project and status filters compose in both views without hiding orphaned t
   }
 });
 
-test("creating a task requires a project and prevents double submission", () => {
+test("task creation prevents double submission", () => {
   const b = new Board();
   b.draft = { project: "" };
   b.newTitle = { value: () => " Test task " };
@@ -39,5 +39,17 @@ test("creating a task requires a project and prevents double submission", () => 
   b.draft.project = "beta";
   b.createTask();
   b.createTask();
-  assert.deepEqual(calls, [["new", "Test task", "--profile", "beta"]]);
+  assert.deepEqual(calls, [["new", "--project", "beta", "--", "Test task"]]);
+});
+
+test("All defaults to unassigned even if the CLI runs in a linked repository", () => {
+  const b = new Board();
+  b.board = { projects: [{ key: "one" }], tasks: [{ key: "a" }, { key: "b", project: "one" }] };
+  b.newTitle = { set_value() {}, focus() {}, value: () => "Loose" };
+  b.openDraft({ notify() {} });
+  b.act = (_, args) => assert.deepEqual([...args], ["new", "--no-project", "--", "Loose"]);
+  b.createTask();
+  b.project = "*";
+  assert.equal(b.projectTasks().length, 1);
+  assert.equal(b.projectTasks()[0].key, "a");
 });

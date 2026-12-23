@@ -1,0 +1,140 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"regexp"
+	"slices"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"go.asvdev.tech/herdr-tq/internal/model"
+	"go.asvdev.tech/herdr-tq/internal/store"
+)
+
+var separators = regexp.MustCompile(`[^\pL\pN_-]+`)
+
+func ProjectByKey(projects []store.Project, key string) (store.Project, error) {
+	for _, p := range projects {
+		if strings.EqualFold(p.Key, key) || strings.EqualFold(p.Name, key) {
+			return p, nil
+		}
+	}
+	return store.Project{}, usage("unknown project %q", key)
+}
+
+func activeProject(tx *store.Tx, key string) (store.Project, error) {
+	ps, err := tx.Projects()
+	if err != nil {
+		return store.Project{}, err
+	}
+	p, err := ProjectByKey(ps, key)
+	if p.Archived {
+		return p, usage("project %q is archived", key)
+	}
+	return p, err
+}
+
+func (a *App) Projects(ctx context.Context) ([]store.Project, error) {
+	var ps []store.Project
+	err := a.store.Read(ctx, func(tx *store.Tx) error {
+		var err error
+		ps, err = tx.Projects()
+		return err
+	})
+	return ps, err
+}
+
+func (a *App) ChangeProject(ctx context.Context, op, key, value string) (store.Project, error) {
+	var p store.Project
+	err := a.store.Write(ctx, func(tx *store.Tx) error {
+		ps, err := tx.Projects()
+		if err != nil {
+			return err
+		}
+		if op != "new" {
+			p, err = ProjectByKey(ps, key)
+			if err != nil {
+				return err
+			}
+		}
+		switch op {
+		case "new", "rename":
+			name := strings.TrimSpace(value)
+			slug := strings.Trim(separators.ReplaceAllString(strings.ToLower(name), "-"), "-_")
+			if slug == "" || utf8.RuneCountInString(name) > 80 || strings.IndexFunc(name, unicode.IsControl) >= 0 {
+				return usage("enter a project name of 1 to 80 characters containing a letter or number")
+			}
+			for _, other := range ps {
+				if other.Key != p.Key && (strings.EqualFold(other.Name, name) || strings.EqualFold(other.Key, name) || op == "new" && (strings.EqualFold(other.Key, slug) || strings.EqualFold(other.Name, slug))) {
+					return usage("project %q already exists", other.Key)
+				}
+			}
+			if op == "new" {
+				p.Key = slug
+				p.Repos = []string{}
+			}
+			p.Name = name
+		case "color":
+			if ok, _ := regexp.MatchString(`^#[0-9a-fA-F]{6}$`, value); !ok {
+				return usage("expected a color like #3478FF")
+			}
+			p.Color = value
+		case "archive", "restore":
+			p.Archived = op == "archive"
+		case "add", "remove":
+			if op == "add" {
+				if p.Archived {
+					return usage("project %q is archived", key)
+				}
+				for _, other := range ps {
+					if slices.Contains(other.Repos, value) {
+						if other.Key == p.Key {
+							return nil
+						}
+						return usage("repository already belongs to %q", other.Key)
+					}
+				}
+				p.Repos = append(p.Repos, value)
+			} else {
+				if !slices.Contains(p.Repos, value) {
+					return usage("repository is not linked to %q", key)
+				}
+				p.Repos = slices.DeleteFunc(p.Repos, func(path string) bool { return path == value })
+			}
+			return tx.LinkRepo(p.Key, value, op == "add")
+		default:
+			return usage("unknown project action %q", op)
+		}
+		return tx.SaveProject(p)
+	})
+	return p, err
+}
+
+func (a *App) MoveProject(ctx context.Context, ref, key string) (TaskView, error) {
+	return a.mutateTask(ctx, ref, func(tx *store.Tx, t *store.Task, _ TaskView) (string, map[string]any, error) {
+		if key != "" {
+			p, err := activeProject(tx, key)
+			if err != nil {
+				return "", nil, err
+			}
+			key = p.Key
+		}
+		if t.Project == key {
+			return "", nil, nil
+		}
+		if t.Ticket == "" && t.Status != model.TaskDone {
+			other, err := tx.ActiveTaskByTitle(t.Title, t.Profile, key)
+			if err == nil {
+				return "", nil, usage("title \"%s\" is already taken by %s", t.Title, other.Key())
+			}
+			if !errors.Is(err, store.ErrNotFound) {
+				return "", nil, err
+			}
+		}
+		old := t.Project
+		t.Project = key
+		return "task.project", map[string]any{"from": old, "to": key}, nil
+	})
+}

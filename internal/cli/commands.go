@@ -33,9 +33,19 @@ var commands = []command{
 	{group: "", name: "selfupdate", help: "update tq to the latest release and rerun tq setup"},
 	{group: "", name: "init", flags: []string{"force", "from EXAMPLE"}, help: "only create ~/.config/tq/config.toml from the example"},
 
-	{group: groupTasks, name: "new", args: "<title>", flags: []string{"ticket KEY", "profile P"}},
-	{group: groupTasks, name: "import", args: "<KEY>...", min: 1, flags: []string{"profile P"}},
-	{group: groupTasks, name: "list", flags: []string{"all"}},
+	{group: "Projects", name: "project list", flags: []string{"all"}},
+	{group: "Projects", name: "project new", args: "<name>", min: 1},
+	{group: "Projects", name: "project show", args: "<project>", min: 1},
+	{group: "Projects", name: "project color", args: "<project> <hex>", min: 2},
+	{group: "Projects", name: "project rename", args: "<project> <name>", min: 2},
+	{group: "Projects", name: "project archive", args: "<project>", min: 1},
+	{group: "Projects", name: "project restore", args: "<project>", min: 1},
+	{group: "Projects", name: "project repo", args: "add|remove <project> <path>", min: 3},
+	{group: "Projects", name: "project move", args: "<task> [<project>]", flags: []string{"no-project"}, min: 1},
+
+	{group: groupTasks, name: "new", args: "<title>", flags: []string{"ticket KEY", "profile P", "project P", "no-project"}},
+	{group: groupTasks, name: "import", args: "<KEY>...", min: 1, flags: []string{"profile P", "project P", "no-project"}},
+	{group: groupTasks, name: "list", flags: []string{"all", "project P", "no-project"}},
 	{group: groupTasks, name: "show", args: "<task>", min: 1},
 	{group: groupTasks, name: "board", flags: []string{"all"}, help: "everything for the board as one JSON"},
 	{group: groupTasks, name: "start", args: "<task>", min: 1},
@@ -95,7 +105,7 @@ var commands = []command{
 }
 
 // groups are the two-word commands: "sub add", "check done", "link pr".
-var groups = []string{"sub", "check", "link", "worktree", "dir", "adapter"}
+var groups = []string{"project", "sub", "check", "link", "worktree", "dir", "adapter"}
 
 // names are how the command is typed: "check done|undo" is "check done" and "check undo".
 func (c command) names() []string {

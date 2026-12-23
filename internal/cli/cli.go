@@ -286,6 +286,8 @@ func (r *runner) dispatch(ctx context.Context, args []string) error {
 	c := newCmd(name)
 	var (
 		ticket  = c.fs.String("ticket", "", "")
+		project = c.fs.String("project", "", "")
+		none    = c.fs.Bool("no-project", false, "")
 		profile = c.fs.String("profile", "", "")
 		reason  = c.fs.String("reason", "", "")
 		until   = c.fs.String("until", "", "")
@@ -336,12 +338,24 @@ func (r *runner) dispatch(ctx context.Context, args []string) error {
 		return usageErr("usage: %s", cmd.usage())
 	}
 
+	if strings.HasPrefix(name, "project ") {
+		return r.project(ctx, cmd, pos, *all, *none)
+	}
+	if *none && *project != "" {
+		return usageErr("choose either --project or --no-project")
+	}
+	if (name == "new" || name == "import") && !*none && *project == "" {
+		*project, err = r.inferProject(ctx)
+		if err != nil {
+			return err
+		}
+	}
 	switch name {
 	case "new":
 		if len(pos) == 0 && *ticket == "" {
 			return usageErr("usage: %s", cmd.usage())
 		}
-		res, err := r.app.NewTask(ctx, strings.Join(pos, " "), *ticket, *profile)
+		res, err := r.app.NewProjectTask(ctx, strings.Join(pos, " "), *ticket, *profile, *project)
 		if err != nil {
 			return err
 		}
@@ -349,7 +363,7 @@ func (r *runner) dispatch(ctx context.Context, args []string) error {
 	case "import":
 		var results []app.Created
 		for _, key := range pos {
-			res, err := r.app.NewTask(ctx, "", key, *profile)
+			res, err := r.app.NewProjectTask(ctx, "", key, *profile, *project)
 			if err != nil {
 				return err
 			}
@@ -367,6 +381,16 @@ func (r *runner) dispatch(ctx context.Context, args []string) error {
 		b, err := r.app.Board(ctx, *all)
 		if err != nil {
 			return err
+		}
+		if *project != "" || *none {
+			if *project != "" {
+				p, err := app.ProjectByKey(b.Projects, *project)
+				if err != nil {
+					return err
+				}
+				*project = p.Key
+			}
+			b.Tasks = slices.DeleteFunc(b.Tasks, func(t app.TaskView) bool { return t.Project != *project })
 		}
 		if name == "board" || r.json {
 			if name == "list" {

@@ -204,7 +204,7 @@ func (e *docEdit) task(doc TaskDoc) error {
 		return usage("ticket: %q does not look like PROJ-123, #123 or repo#123", ticket)
 	}
 	if (title != t.Title || profile != t.Profile || ticket != t.Ticket) && ticket == "" {
-		switch other, err := e.tx.ActiveTaskByTitle(title, profile); {
+		switch other, err := e.tx.ActiveTaskByTitle(title, profile, t.Project); {
 		case err == nil && other.ID != t.ID:
 			return usage("title: \"%s\" is already taken by %s", title, other.Key())
 		case err != nil && !errors.Is(err, store.ErrNotFound):

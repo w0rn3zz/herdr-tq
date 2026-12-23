@@ -44,6 +44,11 @@ func (a *App) Board(ctx context.Context, includeDone bool) (BoardView, error) {
 	var idle, withTree []waiting
 	var sessions []store.Task // board tasks in order, to look up open sessions
 	err := a.store.Read(ctx, func(tx *store.Tx) error {
+		projects, err := tx.Projects()
+		if err != nil {
+			return err
+		}
+		out.Projects = projects
 		tasks, err := tx.Tasks(includeDone)
 		if err != nil {
 			return err

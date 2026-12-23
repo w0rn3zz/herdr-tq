@@ -75,6 +75,9 @@ func (r *runner) list(tasks []app.TaskView) {
 	order := map[model.TaskStatus]int{model.TaskInProgress: 0, model.TaskBacklog: 1, model.TaskDone: 2}
 	slices.SortStableFunc(tasks, func(x, y app.TaskView) int { return order[x.Status] - order[y.Status] })
 	for _, v := range tasks {
+		if v.Project != "" {
+			v.Title = "[" + v.Project + "] " + v.Title
+		}
 		progress := ""
 		if v.Labels.Total > 0 {
 			progress = fmt.Sprintf("%d/%d", v.Labels.Done, v.Labels.Total)
@@ -88,6 +91,9 @@ func (r *runner) list(tasks []app.TaskView) {
 
 func (r *runner) show(v app.TaskView) {
 	head := v.Key
+	if v.Project != "" {
+		head += " [" + v.Project + "]"
+	}
 	if v.Ticket != "" {
 		head += " (" + v.LocalKey + ")"
 	}

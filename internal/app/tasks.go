@@ -16,8 +16,12 @@ type Created struct {
 	Created bool     `json:"created"`
 }
 
-// NewTask never creates twice: ticket keys are global, open unticketed titles are local to a profile.
+// NewTask never creates twice: ticket keys are global, open unticketed titles are scoped to a project and profile.
 func (a *App) NewTask(ctx context.Context, title, ticket, profile string) (Created, error) {
+	return a.NewProjectTask(ctx, title, ticket, profile, "")
+}
+
+func (a *App) NewProjectTask(ctx context.Context, title, ticket, profile, project string) (Created, error) {
 	title = strings.TrimSpace(title)
 	ticket = normTicket(ticket)
 	if title == "" && ticket == "" {
@@ -42,12 +46,19 @@ func (a *App) NewTask(ctx context.Context, title, ticket, profile string) (Creat
 	}
 	var out Created
 	err := a.store.Write(ctx, func(tx *store.Tx) error {
+		if project != "" {
+			p, err := activeProject(tx, project)
+			if err != nil {
+				return err
+			}
+			project = p.Key
+		}
 		var existing store.Task
 		var err error
 		if ticket != "" {
 			existing, err = tx.TaskByTicket(ticket)
 		} else {
-			existing, err = tx.ActiveTaskByTitle(title, profile)
+			existing, err = tx.ActiveTaskByTitle(title, profile, project)
 		}
 		if err == nil {
 			out.Task, err = a.taskView(tx, existing)
@@ -59,6 +70,12 @@ func (a *App) NewTask(ctx context.Context, title, ticket, profile string) (Creat
 		t, err := tx.InsertTask(title, ticket, profile)
 		if err != nil {
 			return err
+		}
+		if project != "" {
+			t.Project = project
+			if err := tx.UpdateTask(t); err != nil {
+				return err
+			}
 		}
 		if err := tx.AddEvent(t.ID, nil, a.Actor, "task.created", payload(map[string]any{"title": title, "ticket": ticket})); err != nil {
 			return err
@@ -150,7 +167,7 @@ func (a *App) RenameTask(ctx context.Context, taskRef, title string) (TaskView, 
 		if t.Title == title {
 			return "", nil, nil
 		}
-		switch other, err := tx.ActiveTaskByTitle(title, t.Profile); {
+		switch other, err := tx.ActiveTaskByTitle(title, t.Profile, t.Project); {
 		case err == nil && other.ID != t.ID:
 			return "", nil, usage("title \"%s\" is already taken by %s", title, other.Key())
 		case err != nil && !errors.Is(err, store.ErrNotFound):

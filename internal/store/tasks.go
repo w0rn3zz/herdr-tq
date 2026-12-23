@@ -19,6 +19,7 @@ type Task struct {
 	Ticket       string
 	Title        string
 	Profile      string
+	Project      string
 	Status       model.TaskStatus
 	PausedUntil  *time.Time
 	PauseReason  string
@@ -39,13 +40,13 @@ func (t Task) Key() string {
 	return t.LocalKey
 }
 
-const taskCols = `id, local_key, ticket, title, profile, status, paused_until, pause_reason, rank, last_activity, created_at, updated_at, ticket_status, session_terminal, session_space, dir`
+const taskCols = `id, local_key, ticket, title, profile, status, paused_until, pause_reason, rank, last_activity, created_at, updated_at, ticket_status, session_terminal, session_space, dir, coalesce(project,'')`
 
 func scanTask(row interface{ Scan(...any) error }) (Task, error) {
 	var t Task
 	var ticket, paused sql.NullString
 	var last, created, updated string
-	err := row.Scan(&t.ID, &t.LocalKey, &ticket, &t.Title, &t.Profile, &t.Status, &paused, &t.PauseReason, &t.Rank, &last, &created, &updated, &t.TicketStatus, &t.SessionTerminal, &t.SessionSpace, &t.Dir)
+	err := row.Scan(&t.ID, &t.LocalKey, &ticket, &t.Title, &t.Profile, &t.Status, &paused, &t.PauseReason, &t.Rank, &last, &created, &updated, &t.TicketStatus, &t.SessionTerminal, &t.SessionSpace, &t.Dir, &t.Project)
 	if errors.Is(err, sql.ErrNoRows) {
 		return t, ErrNotFound
 	}
@@ -99,8 +100,8 @@ func (t *Tx) TaskByTicket(key string) (Task, error) {
 	return scanTask(t.queryRow(`SELECT `+taskCols+` FROM tasks WHERE upper(ticket) = ?`, strings.ToUpper(key)))
 }
 
-func (t *Tx) ActiveTaskByTitle(title, profile string) (Task, error) {
-	return scanTask(t.queryRow(`SELECT `+taskCols+` FROM tasks WHERE title = ? AND profile = ? AND ticket IS NULL AND status != 'done'`, title, profile))
+func (t *Tx) ActiveTaskByTitle(title, profile, project string) (Task, error) {
+	return scanTask(t.queryRow(`SELECT `+taskCols+` FROM tasks WHERE title = ? AND profile = ? AND project IS ? AND ticket IS NULL AND status != 'done'`, title, profile, nullString(project)))
 }
 
 func (t *Tx) Tasks(includeDone bool) ([]Task, error) {
@@ -125,8 +126,8 @@ func (t *Tx) Tasks(includeDone bool) ([]Task, error) {
 }
 
 func (t *Tx) UpdateTask(task Task) error {
-	_, err := t.exec(`UPDATE tasks SET ticket = ?, title = ?, profile = ?, status = ?, paused_until = ?, pause_reason = ?, rank = ?, updated_at = ? WHERE id = ?`,
-		nullString(task.Ticket), task.Title, task.Profile, task.Status, nullTime(task.PausedUntil), task.PauseReason, task.Rank, fmtTime(t.now), task.ID)
+	_, err := t.exec(`UPDATE tasks SET project=?, ticket = ?, title = ?, profile = ?, status = ?, paused_until = ?, pause_reason = ?, rank = ?, updated_at = ? WHERE id = ?`,
+		nullString(task.Project), nullString(task.Ticket), task.Title, task.Profile, task.Status, nullTime(task.PausedUntil), task.PauseReason, task.Rank, fmtTime(t.now), task.ID)
 	return err
 }
 

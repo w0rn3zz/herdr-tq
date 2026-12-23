@@ -2,6 +2,27 @@
 
 Write to the registry only through `tq` (`tq --help`). Read with `tq show <task> --json`, `tq list --json`.
 
+## Projects
+
+- Inspect `tq project list --json`, `tq project show <key> --json` and `tq list --project <key> --json`.
+  Use `--all` for archived projects or completed tasks. Use `tq list --no-project --json` for loose tasks.
+- An explicit project wins. Use `tq new "Title" --project <key> --json` or `--no-project`.
+  With neither flag, new and import infer the active project from the current Git clone,
+  including linked worktrees. Without a match they leave the task unassigned.
+- Projects group tasks. Keep the agent profile independent. Choose the subtask clone from
+  the linked repositories according to the request. Ask if ambiguous. Read its AGENTS.md.
+  Linking a clone never grants trust. Never start a session just to assign a project.
+- On request, use `tq project new "Name" --json`, keep its returned key, then
+  `tq project repo add <key> <clone>`. Use repo remove to unlink. One clone belongs to one project.
+- Move with `tq project move <task> <key>` or `tq project move <task> --no-project`.
+  Inspect the returned task before reporting success. An existing ticket keeps its original assignment.
+- Rename with `tq project rename <key> "Name"`. Keys stay stable. Set a color with
+  `tq project color <key> "#60A5FA"`. Archive and restore with `tq project archive <key>`
+  and `tq project restore <key>`. Archived tasks stay visible in the combined board.
+  All commands support `--json`.
+
+## Planning
+
 - Bring from the tracker — `tq import KEY`.
 - Break down: gather context (ticket, links, code), discuss the solution with me, propose subtasks — one
   per PR/service: suffix, title, route (by how it is rolled out; routes with explanations are in `[routes]` in `~/.config/tq/config.toml`), repository, dependencies. After "ok" —

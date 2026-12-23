@@ -30,17 +30,30 @@ Build from this checkout with Go 1.27.4 or newer. Run `mkdir -p ~/.local/bin`, t
 `go build -ldflags "-X go.asvdev.tech/herdr-tq/internal/cli.version=dev" -o ~/.local/bin/tq ./cmd/tq`
 and `~/.local/bin/tq setup`. Repeat after pulling updates. The upstream installer replaces this build.
 
-Each profile in `~/.config/tq/config.toml` appears as a project. For example, add this section
-to create a project using the bundled Codex agent definition.
+Projects group tasks independently of agent profiles. Press P or click All projects to
+search, create or select a project. Use the ellipsis beside its name to rename it,
+choose a color, link local Git repositories or archive it. Archiving keeps the tasks
+visible in All projects. Restore a project from Archived projects.
 
-```toml
-[profiles.sample]
-agent = "codex"
+Press N or click + to create a task. All projects defaults to No project. In a project
+the form selects it for you. Click the project in a task's details to move it.
+These actions never launch an agent.
+
+```sh
+tq project new "Example App"
+tq project repo add example-app /path/to/clone
+tq new "Check the build" --project example-app
+tq new "Read the docs" --no-project
+tq list --project example-app
+tq list --no-project
 ```
 
-Open the board and choose a project or All projects. The choice applies to both views and
-persists across openings. New task creates a backlog item in the chosen profile without
-starting an agent. Projects share one registry. Assign repositories and routes per subtask.
+In a linked checkout, CLI creation infers the project unless overridden. Project keys
+stay stable across renames. Each clone can belong to one project. Linking a repository
+does not grant trust or select the code target for a subtask.
+
+On upgrade from v0.2.0, existing tasks with the bundled personal profile become
+unassigned. Other profiles in use seed matching projects. Profiles remain unchanged.
 
 ## Install this fork
 

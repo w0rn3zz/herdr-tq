@@ -149,3 +149,36 @@ func userVersion(t *testing.T, s *Store) int {
 	}
 	return v
 }
+
+func TestProjectMigrationKeepsProfiles(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "old.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(migrations[0] + `
+ PRAGMA user_version=1;
+ INSERT INTO tasks(id,local_key,title,profile,rank,last_activity,created_at,updated_at)
+ VALUES(1,'L-1','One','personal',1,'','',''),(2,'L-2','Two','example',2,'','','');`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	s, err := Open(path, filepath.Join(dir, "changed"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err = s.Read(context.Background(), func(tx *Tx) error {
+		tasks, err := tx.Tasks(true)
+		if err != nil {
+			return err
+		}
+		if len(tasks) != 2 || tasks[0].Project != "" || tasks[1].Project != "example" || tasks[1].Profile != "example" {
+			t.Fatalf("migration: %+v", tasks)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
