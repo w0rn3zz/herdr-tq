@@ -47,6 +47,9 @@ type Reported struct {
 // Report: the agent finished the stage. success/pass move on, fail/degraded become a request to me. On a push
 // stage's success it also records the default-branch commit: commit, or the worktree HEAD when empty.
 func (a *App) Report(ctx context.Context, runID int64, cwd string, outcome model.Outcome, summary, commit string) (Reported, error) {
+	if runID == 0 {
+		runID = a.adoptAt(ctx, cwd)
+	}
 	pushed, err := a.pushedCommits(ctx, runID, cwd, outcome, commit)
 	if err != nil {
 		return Reported{}, err
@@ -106,16 +109,17 @@ func (a *App) Report(ctx context.Context, runID int64, cwd string, outcome model
 		out.Suffix = s.Suffix
 		st, _ := a.cfg.Routes[s.Route].Stage(s.Stage)
 		if outcome == model.Changes && s.Stage == run.Stage {
-			rounds, err := tx.CountRuns(s.ID, run.Stage, model.Changes)
+			rounds, err := tx.CountRounds(s.ID, run.Stage)
 			if err != nil {
 				return err
 			}
 			if st.MaxRounds > 0 && rounds > st.MaxRounds {
-				if err := tx.SetSubPhase(s.ID, model.PhaseFailed); err != nil {
+				// Back where comments are fixed, but not started: the person decides what the agent does.
+				if _, err := a.as(actor).moveTx(tx, t, s, st.OnChanges, summary); err != nil {
 					return err
 				}
-				_, err := tx.OpenRequestOnce(t.ID, &s.ID, model.ReqRounds, i18n.T("%d rounds of \"%s\", comments remain: %s — decide what next", rounds, s.Stage, summary), fmt.Sprintf("run:%d", run.ID))
-				if err != nil {
+				text := i18n.T("%d rounds of \"%s\", comments remain: %s — answer here what to do: the %s agent gets it", rounds, run.Stage, summary, st.OnChanges)
+				if err := tx.InsertRunRequest(t.ID, s.ID, run.ID, model.ReqRounds, text); err != nil {
 					return err
 				}
 			} else {
@@ -161,21 +165,8 @@ func (a *App) Report(ctx context.Context, runID int64, cwd string, outcome model
 	if out.To == "" {
 		return out, nil
 	}
-	// The next stage is an agent again: start it right away, the pipeline does not wait for me.
-	next, _ := a.cfg.Routes[out.Task.routeOf(out.Suffix)].Stage(out.To)
-	if next.Handler == model.HandlerAgent && next.StartAfter == "" {
-		started, err := a.as(reporter).StartAgent(ctx, out.Task.Key, out.Suffix) // started by the agent's report, not by me
-		if err != nil {
-			a.store.Write(ctx, func(tx *store.Tx) error {
-				t, s, e := a.taskSub(tx, out.Task.Key, out.Suffix)
-				if e != nil {
-					return e
-				}
-				_, e = tx.OpenRequestOnce(t.ID, &s.ID, model.ReqStalled, i18n.T("Could not start the agent of stage %s: %v. To start it: tq run %s/%s", out.To, err, out.Task.Key, out.Suffix), "autostart:"+out.To)
-				return e
-			})
-			return out, nil
-		}
+	// Started by the agent's report, not by me.
+	if started, ok := a.as(reporter).autostart(ctx, moved{out.Task.Key, out.Suffix, out.To}); ok {
 		out.Task, out.Terminal = started.Task, started.Terminal
 	}
 	return out, nil

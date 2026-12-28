@@ -93,6 +93,9 @@ func TestApplyPRs(t *testing.T) {
 	if st := a.view().Stage; st != "Merged" {
 		t.Fatalf("after the merge a must wait for release: %s", st)
 	}
+	if n, _ := h.started(); n != 0 {
+		t.Fatalf("a merge into a watcher stage starts no agent: %d", n)
+	}
 
 	// b merged while a is not yet in observation: a dependency violation.
 	h.prs("PROJ-1", merged, PRFact{Sub: "b", Repo: "svc-b", Number: 17, State: "merged", Source: "branch"})
@@ -240,7 +243,7 @@ func TestSetOrder(t *testing.T) {
 	a := newApp(t)
 	must(a.NewTask(ctx, "X", "PROJ-41", ""))(t)
 	for _, s := range []string{"a", "b", "c", "d"} {
-		must(a.AddSub(ctx, "PROJ-41", SubSpec{Suffix: s, Title: s}))(t)
+		must(a.AddSub(ctx, "PROJ-41", SubSpec{Suffix: s, Title: s, Repo: gitRepo(t)}))(t)
 	}
 	must(a.UpdateSub(ctx, "PROJ-41", "c", SubPatch{Order: new(1)}))(t)
 	v := must(a.UpdateSub(ctx, "PROJ-41", "a", SubPatch{Order: new(4)}))(t)
@@ -262,7 +265,7 @@ func TestUpdateSubAtomic(t *testing.T) {
 	ctx := context.Background()
 	a := newApp(t)
 	must(a.NewTask(ctx, "X", "PROJ-42", ""))(t)
-	must(a.AddSub(ctx, "PROJ-42", SubSpec{Suffix: "a", Title: "Old"}))(t)
+	must(a.AddSub(ctx, "PROJ-42", SubSpec{Suffix: "a", Title: "Old", Repo: gitRepo(t)}))(t)
 	if _, err := a.UpdateSub(ctx, "PROJ-42", "a", SubPatch{Title: new("New"), After: []string{"nope"}}); err == nil {
 		t.Fatal("a dependency on a missing subtask must be rejected")
 	}
@@ -278,7 +281,7 @@ func TestDropDep(t *testing.T) {
 	a := newApp(t)
 	must(a.NewTask(ctx, "X", "PROJ-43", ""))(t)
 	for _, s := range []string{"a", "b", "c"} {
-		must(a.AddSub(ctx, "PROJ-43", SubSpec{Suffix: s, Title: s}))(t)
+		must(a.AddSub(ctx, "PROJ-43", SubSpec{Suffix: s, Title: s, Repo: gitRepo(t)}))(t)
 	}
 	must(a.UpdateSub(ctx, "PROJ-43", "c", SubPatch{After: []string{"a"}}))(t)
 	v := must(a.UpdateSub(ctx, "PROJ-43", "c", SubPatch{DropAfter: []string{"a"}, After: []string{"b"}}))(t)

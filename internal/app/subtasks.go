@@ -27,7 +27,11 @@ type SubCreated struct {
 
 func (a *App) AddSub(ctx context.Context, taskRef string, spec SubSpec) (SubCreated, error) {
 	out := SubCreated{}
-	err := a.store.Write(ctx, func(tx *store.Tx) error {
+	var err error
+	if spec.Repo, err = optRepoPath(spec.Repo); err != nil {
+		return out, err
+	}
+	err = a.store.Write(ctx, func(tx *store.Tx) error {
 		t, err := tx.TaskByRef(taskRef)
 		if err != nil {
 			return err
@@ -85,6 +89,10 @@ func (a *App) addSubTx(tx *store.Tx, t store.Task, spec SubSpec) (store.Subtask,
 		return existing, false, err
 	}
 
+	if route.NeedsRepo() && spec.Repo == "" {
+		return store.Subtask{}, false, errNoRepo(spec.Route)
+	}
+
 	first := route.First()
 	sub := store.Subtask{
 		TaskID: t.ID, Suffix: spec.Suffix, Title: spec.Title, Route: spec.Route, Stage: first.Name,
@@ -105,6 +113,10 @@ func (a *App) addSubTx(tx *store.Tx, t store.Task, spec SubSpec) (store.Subtask,
 	}
 	err = tx.AddEvent(t.ID, &sub.ID, a.Actor, "sub.created", payload(map[string]any{"title": spec.Title, "route": spec.Route}))
 	return sub, true, err
+}
+
+func errNoRepo(route string) error {
+	return usage("route %s works with code — the subtask needs a repository: a local clone (--repo)", route)
 }
 
 type afterSpec struct{ on, until string }

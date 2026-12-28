@@ -244,9 +244,13 @@ func (a *App) CheckSet(ctx context.Context, taskRef string, n int, done bool) (T
 }
 
 // CheckPromote turns a checklist item into a subtask; the item text becomes its title.
-func (a *App) CheckPromote(ctx context.Context, taskRef string, n int, suffix, route string) (SubCreated, error) {
+func (a *App) CheckPromote(ctx context.Context, taskRef string, n int, suffix, route, repo string) (SubCreated, error) {
 	var out SubCreated
-	err := a.store.Write(ctx, func(tx *store.Tx) error {
+	repo, err := optRepoPath(repo)
+	if err != nil {
+		return out, err
+	}
+	err = a.store.Write(ctx, func(tx *store.Tx) error {
 		t, err := tx.TaskByRef(taskRef)
 		if err != nil {
 			return err
@@ -258,7 +262,7 @@ func (a *App) CheckPromote(ctx context.Context, taskRef string, n int, suffix, r
 		if item.PromotedTo != "" {
 			return usage("item %d is already subtask %s", n, item.PromotedTo)
 		}
-		sub, created, err := a.addSubTx(tx, t, SubSpec{Suffix: suffix, Title: item.Text, Route: route})
+		sub, created, err := a.addSubTx(tx, t, SubSpec{Suffix: suffix, Title: item.Text, Route: route, Repo: repo})
 		if err != nil {
 			return err
 		}
@@ -278,7 +282,8 @@ func (a *App) CheckPromote(ctx context.Context, taskRef string, n int, suffix, r
 // Resolve closes an inbox request: either "handled" or an answer.
 func (a *App) Resolve(ctx context.Context, id int64, answer string) (TaskView, error) {
 	var out TaskView
-	deliverTo := ""
+	deliverTo, decision := "", false
+	var decided *moved
 	err := a.store.Write(ctx, func(tx *store.Tx) error {
 		r, err := tx.RequestByID(id)
 		if err != nil {
@@ -301,6 +306,28 @@ func (a *App) Resolve(ctx context.Context, id int64, answer string) (TaskView, e
 					deliverTo = run.Terminal
 				}
 			}
+			// After the round limit my answer is what the agent does next: its stage starts with it.
+			// A request from before tq returned the subtask to the fixing stage has no run: it starts nothing.
+			if r.Kind == model.ReqRounds && r.SubID != nil && r.RunID != nil && strings.TrimSpace(answer) != "" {
+				s, err := tx.SubByID(*r.SubID)
+				if err != nil {
+					return err
+				}
+				run, err := tx.RunByID(*r.RunID)
+				if err != nil {
+					return err
+				}
+				if st, _ := a.cfg.Routes[s.Route].Stage(s.Stage); s.Status == model.SubActive && st.Handler == model.HandlerAgent && s.Stage != run.Stage {
+					switch active, err := tx.ActiveRun(s.ID); {
+					case err == nil: // I told the agent in its tab too and the watcher took the session: it gets the decision
+						deliverTo, decision = active.Terminal, true
+					case errors.Is(err, store.ErrNotFound):
+						decided = &moved{t.Key(), s.Suffix, s.Stage}
+					default:
+						return err
+					}
+				}
+			}
 			// "Check it yourself" and "look at the result": my answer is the acceptance, so the subtask moves on.
 			if (r.Kind == model.ReqCheckMe || r.Kind == model.ReqResult) && r.SubID != nil {
 				s, err := tx.SubByID(*r.SubID)
@@ -317,12 +344,24 @@ func (a *App) Resolve(ctx context.Context, id int64, answer string) (TaskView, e
 		out, err = a.taskView(tx, t)
 		return err
 	})
+	if err == nil && decided != nil {
+		var started RunStarted
+		if started, err = a.startAgent(ctx, decided.task, decided.suffix, startContinue, strings.TrimSpace(answer)); err == nil {
+			out = started.Task
+		}
+		return out, err
+	}
 	if err == nil && deliverTo != "" && a.Runtime != nil && a.Runtime.Exec != nil {
 		text := answer
 		if text == "" {
 			text = i18n.T("ok")
 		}
-		err = a.Runtime.Exec.Send(ctx, deliverTo, i18n.T("The human's answer to your question: %s", text))
+		if decision {
+			text = i18n.T("The human's decision: %s", text)
+		} else {
+			text = i18n.T("The human's answer to your question: %s", text)
+		}
+		err = a.Runtime.Exec.Send(ctx, deliverTo, text)
 	}
 	return out, err
 }

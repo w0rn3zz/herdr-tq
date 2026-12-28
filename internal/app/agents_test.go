@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -37,10 +38,6 @@ func agentLifecycle(t *testing.T, route string) {
 	}
 	s := h.sub("PROJ-7", SubSpec{Title: "API", Route: route, Skip: skipResearch(route)})
 	s.move("Dev")
-	if _, err := h.a.StartAgent(h.ctx, "PROJ-7", "a"); err == nil || !strings.Contains(err.Error(), "--repo") {
-		t.Fatalf("without a repository the hint mentions --repo: %v", err)
-	}
-	must(h.a.UpdateSub(h.ctx, "PROJ-7", "a", SubPatch{Repo: new(h.repo()), Trust: false}))(t)
 
 	dev := s.start()
 	if dev.Worktree != filepath.Join(h.a.cfg.WorktreesDir, "backend", "PROJ-7-a") || dev.Terminal != "t1" {
@@ -199,6 +196,21 @@ func TestWatchAgents(t *testing.T) {
 	}
 }
 
+// An agent in the task folder stuck on the trust dialog: the hint has no --repo, there is no repository.
+func TestTrustHintWithoutRepo(t *testing.T) {
+	t.Parallel()
+	fx := &stateExec{}
+	h := newHarness(t, fx)
+	s := h.sub("PROJ-82", SubSpec{Route: "notes"})
+	s.move("Draft")
+	s.start()
+	fx.state = agents.State{Live: true, State: "blocked", Kind: "permission", Msg: "trust this folder"}
+	h.watch()
+	if reqs := h.show("PROJ-82").Requests; len(reqs) != 1 || strings.Contains(reqs[0].Text, "--repo") || !strings.Contains(reqs[0].Text, "trust") {
+		t.Fatalf("confirm trust in the tab, no tq sub update: %+v", reqs)
+	}
+}
+
 func TestWakeOnReviewFindings(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -249,7 +261,6 @@ func TestTrustedRepoMarksWorktree(t *testing.T) {
 	b := h.sub("PROJ-11", SubSpec{Suffix: "b", Skip: []string{"Research"}})
 	a.move("Dev")
 	b.move("Dev")
-	must(h.a.UpdateSub(h.ctx, "PROJ-11", "a", SubPatch{Repo: new(h.repo()), Trust: false}))(t)
 	if trusted(a.start().Worktree) {
 		t.Fatal("without --trust tq must not touch Claude trust")
 	}
@@ -370,6 +381,8 @@ func TestReviewFindingsGoToManuallyOpenedSession(t *testing.T) {
 	}
 }
 
+// Out of rounds the subtask goes back to Dev without starting; my answer becomes the Dev agent's task in its
+// session, and the count starts over after my decision.
 func TestReviewRoundsLimit(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -381,11 +394,104 @@ func TestReviewRoundsLimit(t *testing.T) {
 		if round <= 2 && rep.To != "Dev" {
 			t.Fatalf("round %d: back to Dev, not %q", round, rep.To)
 		}
-		if round == 3 {
-			if k := h.requests("PROJ-17"); rep.To != "" || !slices.Equal(k, []string{"rounds"}) || s.view().Stage != "Self-review" {
-				t.Fatalf("after the round limit it comes to me: %+v %v", rep, k)
-			}
-		}
+	}
+	v := h.show("PROJ-17")
+	if len(v.Requests) != 1 || v.Requests[0].Kind != model.ReqRounds || s.view().Stage != "Dev" || s.view().Phase != "ready" {
+		t.Fatalf("after the round limit: back to Dev, not started, a request to me: %s %s %+v", s.view().Stage, s.view().Phase, v.Requests)
+	}
+	starts, _ := h.started()
+	must(h.a.Resolve(h.ctx, v.Requests[0].ID, "skip the naming comments, fix the race"))(t)
+	if n, _ := h.started(); n != starts || !strings.Contains(h.last(dev.Terminal), "fix the race") || s.view().Phase != "running" {
+		t.Fatalf("my answer goes to the live Dev session: starts %d→%d, phase %s, sent %q", starts, n, s.view().Phase, h.last(dev.Terminal))
+	}
+	dev.report("success", "race fixed")
+	if rep := dev.report("changes", "one more"); rep.To != "Dev" {
+		t.Fatalf("after my decision the rounds start over: %+v", rep)
+	}
+}
+
+// After the round limit I told the agent in its tab what to do; it reports from its worktree without a run,
+// and tq takes the report as its open session's.
+func TestReportFromOpenSessionWithoutRun(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	s := h.inDev("PROJ-19", SubSpec{Skip: []string{"Research"}})
+	dev := s.start()
+	for range 3 {
+		dev.report("success", "fixed")
+		dev.report("changes", "still wrong")
+	}
+	if rep := dev.report("success", "fixed as told in the tab"); rep.To != "Self-review" {
+		t.Fatalf("the report of the open Dev session moves the subtask on: %+v", rep)
+	}
+	if reqs := h.requests("PROJ-19"); len(reqs) != 0 {
+		t.Fatalf("the agent went on, the round request is closed: %v", reqs)
+	}
+}
+
+// I answered the round limit in the agent's tab: once the agent works again after its last run, the watcher takes
+// the session as Dev's run, so the board shows it working and the round request closes. Work that began before
+// that run ended is the agent finishing its own report, not my task.
+func TestWatcherPicksUpSessionAfterRoundLimit(t *testing.T) {
+	t.Parallel()
+	fx := &stateExec{state: agents.State{Live: true, State: "working"}}
+	h := newHarness(t, fx)
+	s := h.inDev("PROJ-20", SubSpec{Skip: []string{"Research"}})
+	dev := s.start()
+	for range 3 {
+		dev.report("success", "fixed")
+		dev.report("changes", "still wrong")
+	}
+	fx.state = agents.State{Live: true, State: "working", Since: time.Now().Add(-time.Hour)}
+	h.watch()
+	if v := s.view(); v.Phase != "ready" || len(h.requests("PROJ-20")) != 1 {
+		t.Fatalf("working since before the last run ended is not my task: %s %v", v.Phase, h.requests("PROJ-20"))
+	}
+	fx.state = agents.State{Live: true, State: "working", Since: time.Now().Add(time.Hour)}
+	h.watch()
+	if v := s.view(); v.Phase != "running" || v.Run == nil || v.Run.Terminal != dev.Terminal || len(h.requests("PROJ-20")) != 0 {
+		t.Fatalf("the Dev session is taken as the stage's run: %s %+v %v", v.Phase, v.Run, h.requests("PROJ-20"))
+	}
+	if rep := dev.report("success", "fixed as told"); rep.To != "Self-review" {
+		t.Fatalf("its report moves the subtask on: %+v", rep)
+	}
+}
+
+// The Dev agent already runs again (started by hand) when I answer the round request: the answer goes to it, no error.
+func TestRoundAnswerToRunningAgent(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	s := h.inDev("PROJ-22", SubSpec{Skip: []string{"Research"}})
+	dev := s.start()
+	for range 3 {
+		dev.report("success", "fixed")
+		dev.report("changes", "still wrong")
+	}
+	id := h.show("PROJ-22").Requests[0].ID
+	s.start()
+	must(h.a.Resolve(h.ctx, id, "fix only the race"))(t)
+	if msg := h.last(dev.Terminal); !strings.Contains(msg, "fix only the race") {
+		t.Fatalf("the running agent gets my decision: %q", msg)
+	}
+}
+
+// A round request from before tq returned the subtask to Dev has no run: answering it starts nothing, as the
+// subtask still sits at the reviewer's stage.
+func TestOldRoundRequestStartsNothing(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	s := h.inDev("PROJ-21", SubSpec{Skip: []string{"Research"}})
+	s.move("Self-review")
+	must0(h.a.store.Write(h.ctx, func(tx *store.Tx) error {
+		task := must(tx.TaskByRef("PROJ-21"))(t)
+		sub := must(tx.SubBySuffix(task.ID, "a"))(t)
+		_, err := tx.OpenRequestOnce(task.ID, &sub.ID, model.ReqRounds, "3 rounds", "run:1")
+		return err
+	}))(t)
+	before, _ := h.started()
+	must(h.a.Resolve(h.ctx, h.show("PROJ-21").Requests[0].ID, "fix the race"))(t)
+	if n, _ := h.started(); n != before {
+		t.Fatalf("an old request does not start the reviewer: %d→%d", before, n)
 	}
 }
 
@@ -1023,5 +1129,61 @@ func TestDialogRequestGoesWhenAgentWaitsForAnswer(t *testing.T) {
 	h.watch()
 	if k := h.requests("PROJ-24"); !slices.Equal(k, []string{"stalled"}) {
 		t.Fatalf("an exited agent waits for nothing: %v", k)
+	}
+}
+
+// workdir = "task": no repository needed, the agent works in the task folder and reports with --run.
+func TestTaskDirStage(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	s := h.sub("PROJ-80", SubSpec{Route: "notes"})
+	s.move("Draft")
+	run := s.start()
+	dir := must(h.a.TaskDir(h.ctx, "PROJ-80"))(t)
+	if _, spec := h.started(); spec.Folder != dir || run.Worktree != "" {
+		t.Fatalf("the agent runs in the task folder %s: %+v, worktree %q", dir, spec, run.Worktree)
+	}
+	if v := s.view(); len(v.Worktrees) != 0 {
+		t.Fatalf("the task folder is not a worktree: tq would remove it on close: %v", v.Worktrees)
+	}
+	brief := string(must(os.ReadFile(run.Brief))(t))
+	if !strings.Contains(brief, fmt.Sprintf("--run %d", run.Run)) || strings.Contains(brief, "branch `") {
+		t.Fatalf("brief: report with --run, no branch:\n%s", brief)
+	}
+	// Another subtask's agent in the same task folder is not this one's to close.
+	h.fx.manual = map[string][]string{dir: {run.Terminal, "t9"}}
+	if tabs := s.card().AgentTabs; !slices.Equal(tabs, []string{run.Terminal}) {
+		t.Fatalf("the board offers to close the agent it started: %v", tabs)
+	}
+	// Back for rework with the session still open: the board offers it, --attach takes it.
+	s.move("Accept", "draft ready")
+	s.move("Draft", "redo the summary")
+	if tab := s.card().SessionTab; tab != run.Terminal {
+		t.Fatalf("the board must see the open Draft session: %q", tab)
+	}
+	if got := s.attach(); got.Terminal != run.Terminal {
+		t.Fatalf("--attach: the same tab: %+v", got.RunStarted)
+	}
+}
+
+// A subtask on a code route left without a repository from before: I get a request, and it closes once
+// the repository is set.
+func TestRemindRepo(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.sub("PROJ-81", SubSpec{})
+	must0(h.a.store.Write(h.ctx, func(tx *store.Tx) error {
+		task := must(tx.TaskByRef("PROJ-81"))(t)
+		return tx.SetSubRepo(must(tx.SubBySuffix(task.ID, "a"))(t).ID, "")
+	}))(t)
+	for range 2 {
+		must0(h.a.RemindRepo(h.ctx))(t)
+	}
+	if reqs := h.show("PROJ-81").Requests; len(reqs) != 1 || reqs[0].Kind != model.ReqNoRepo || !strings.Contains(reqs[0].Text, "--repo") {
+		t.Fatalf("one request with the hint: %+v", reqs)
+	}
+	must(h.a.UpdateSub(h.ctx, "PROJ-81", "a", SubPatch{Repo: new(h.repo())}))(t)
+	if reqs := h.requests("PROJ-81"); len(reqs) != 0 {
+		t.Fatalf("the repository is set, the request is closed: %+v", reqs)
 	}
 }

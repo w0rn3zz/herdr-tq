@@ -323,3 +323,55 @@ func TestModelTextsTranslated(t *testing.T) {
 		}
 	}
 }
+
+func TestRouteWorkdir(t *testing.T) {
+	notes := Route{
+		{Name: "Todo", Handler: HandlerHuman},
+		{Name: "Draft", Handler: HandlerAgent, Workdir: WorkdirTask},
+		{Name: "Check", Handler: HandlerAgent, Background: true},
+		{Name: "Done", Handler: HandlerTerminal},
+	}
+	if err := notes.Validate("notes"); err != nil || notes.NeedsRepo() {
+		t.Fatalf("an agent in the task folder and a background one need no repository: %v", err)
+	}
+	for name, r := range map[string]Route{
+		"agent in a worktree": {{Name: "Dev", Handler: HandlerAgent}, {Name: "Done", Handler: HandlerTerminal}},
+		"watcher":             {{Name: "Review", Handler: HandlerWatch, Until: UntilPRsMerged}, {Name: "Done", Handler: HandlerTerminal}},
+	} {
+		if !r.NeedsRepo() {
+			t.Errorf("%s: the route works with code", name)
+		}
+	}
+	for name, s := range map[string]Stage{
+		"unknown value": {Name: "Draft", Handler: HandlerAgent, Workdir: "home"},
+		"human stage":   {Name: "Draft", Handler: HandlerHuman, Workdir: WorkdirTask},
+		"push":          {Name: "Draft", Handler: HandlerAgent, Workdir: WorkdirTask, Push: true},
+		"other session": {Name: "Draft", Handler: HandlerAgent, Continue: "Dev"},
+	} {
+		r := Route{{Name: "Dev", Handler: HandlerAgent, Workdir: WorkdirTask}, s, {Name: "Done", Handler: HandlerTerminal}}
+		if err := r.Validate("x"); err == nil {
+			t.Errorf("%s: a config error", name)
+		}
+	}
+}
+
+func TestRouteSignal(t *testing.T) {
+	r := Route{
+		{Name: "Draft", Handler: HandlerAgent, Workdir: WorkdirTask},
+		{Name: "Approval", Handler: HandlerWatch, Until: UntilSignal, Signal: "legal_approved", Wake: "Draft"},
+		{Name: "Done", Handler: HandlerTerminal},
+	}
+	if err := r.Validate("x"); err != nil || r.NeedsRepo() {
+		t.Fatalf("a signal wait is valid and needs no repository: %v", err)
+	}
+	for name, st := range map[string]Stage{
+		"no name":         {Name: "Approval", Handler: HandlerWatch, Until: UntilSignal},
+		"bad name":        {Name: "Approval", Handler: HandlerWatch, Until: UntilSignal, Signal: "Legal Approved"},
+		"name without it": {Name: "Approval", Handler: HandlerWatch, Until: UntilPRsMerged, Signal: "x"},
+	} {
+		r[1] = st
+		if err := r.Validate("x"); err == nil {
+			t.Errorf("%s: a config error", name)
+		}
+	}
+}

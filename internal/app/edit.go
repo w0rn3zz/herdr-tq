@@ -290,7 +290,7 @@ func (e *docEdit) subs(cur TaskDoc, docs []SubDoc) error {
 }
 
 func (e *docEdit) addSub(d SubDoc) error {
-	repo, err := e.repo(d.Repo)
+	repo, err := optRepoPath(d.Repo)
 	if err != nil {
 		return err
 	}
@@ -306,13 +306,6 @@ func (e *docEdit) addSub(d SubDoc) error {
 		return e.check(s, d)
 	}
 	return nil
-}
-
-func (e *docEdit) repo(path string) (string, error) {
-	if strings.TrimSpace(path) == "" {
-		return "", nil
-	}
-	return gitRepoPath(path)
 }
 
 func (e *docEdit) updateSub(c, d SubDoc) error {
@@ -344,9 +337,14 @@ func (e *docEdit) updateSub(c, d SubDoc) error {
 			return err
 		}
 	}
-	repo, err := e.repo(d.Repo)
+	repo, err := optRepoPath(d.Repo)
 	if err != nil {
 		return err
+	}
+	// Old subtasks without a repository stay editable; the edit itself must not leave one without it.
+	route := strings.TrimSpace(d.Route)
+	if r, ok := e.a.cfg.Routes[route]; ok && repo == "" && r.NeedsRepo() && (s.Repo != "" || route != s.Route) {
+		return errNoRepo(route)
 	}
 	if repo != s.Repo {
 		if err := e.a.setRepo(e.tx, s, repo, false); err != nil {

@@ -97,11 +97,12 @@ command palette — *tq: task board* (or ⌘⇧B).
 | Open the board over the window | ⌘⇧B | Super+Shift+B |
 | Tasks view | ⌘1 | Super+1 |
 | Subtasks view | ⌘2 | Super+2 |
+| Search the board: subtasks on Subtasks, tasks and their subtask titles on Tasks | ⌘F | Super+F |
 | Send a reply, a reason or a new title | Enter | Enter |
-| Close the dialog, then the edit, then the panel | Esc | Esc |
+| Leave the search field, close the dialog, the edit, the panel; then clear the search and close the board | Esc | Esc |
 
 `tq setup` binds ⌘⇧B only if the key is free in Herdr app's `keys.json`; otherwise it says so, and you
-can bind `mod.open:tq-board` to a key of your own. ⌘1 and ⌘2 work while the board has focus and leave
+can bind `mod.open:tq-board` to a key of your own. ⌘1, ⌘2 and ⌘F work while the board has focus and leave
 Herdr app's tab switching alone elsewhere.
 
 ## How it works
@@ -117,8 +118,10 @@ flowchart LR
 - A **route** is the list of stages a subtask goes through; each stage has a **handler**:
   `human`, `agent` (with a skill), `watch` (waits for a fact) or `terminal`.
 - An **agent stage** gets a brief: the task, what was decided, results of earlier stages. The agent
-  reports back with `tq report`, and the board moves the subtask on.
-- A **watch stage** waits for a fact from an **adapter**: PR merged, release started, image published.
+  reports back with `tq report`, and the board moves the subtask on. When an agent or the watcher brings
+  the subtask to the next agent stage, its agent starts by itself.
+- A **watch stage** waits for a fact from an **adapter**: PR merged, release started, image published,
+  or any event of your own (`until = "signal"`: an approval, a signature) from an adapter or `tq signal`.
 - Everything you have to do shows up as **needs me**: a question from an agent, a result to accept, a
   failed check.
 
@@ -132,6 +135,7 @@ Without adapters tq still works — you move subtasks past the PR yourself. With
 |---|---|---|
 | PRs, CI, review threads | `gitlab`, `github` | `glab` / `gh` logged in |
 | Releases | `github-deployments` | `gh` |
+| Events for `until = "signal"` | — | your program, or `tq signal` from a script |
 | Anything else | your program | prints JSON to stdout |
 
 ```toml

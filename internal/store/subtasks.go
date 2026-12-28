@@ -231,19 +231,21 @@ type Run struct {
 	Outcome   model.Outcome
 	Summary   string
 	StartedAt time.Time
+	EndedAt   *time.Time
 	Session   string
 }
 
-const runCols = `id, sub_id, stage, mode, agent, terminal, status, outcome, summary, started_at, session`
+const runCols = `id, sub_id, stage, mode, agent, terminal, status, outcome, summary, started_at, session, ended_at`
 
 func scanRun(row interface{ Scan(...any) error }) (Run, error) {
 	var r Run
 	var started string
-	err := row.Scan(&r.ID, &r.SubID, &r.Stage, &r.Mode, &r.Agent, &r.Terminal, &r.Status, &r.Outcome, &r.Summary, &started, &r.Session)
+	var ended sql.NullString
+	err := row.Scan(&r.ID, &r.SubID, &r.Stage, &r.Mode, &r.Agent, &r.Terminal, &r.Status, &r.Outcome, &r.Summary, &started, &r.Session, &ended)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, ErrNotFound
 	}
-	r.StartedAt = parseTime(started)
+	r.StartedAt, r.EndedAt = parseTime(started), scanNullTime(ended)
 	return r, err
 }
 
@@ -419,9 +421,13 @@ func (t *Tx) SetRunSession(id int64, session string) error {
 	return err
 }
 
-func (t *Tx) CountRuns(subID int64, stage string, outcome model.Outcome) (int, error) {
+// CountRounds counts "changes" runs of the stage since my last decision on the round limit: the run its request
+// was opened on.
+func (t *Tx) CountRounds(subID int64, stage string) (int, error) {
 	var n int
-	err := t.queryRow(`SELECT COUNT(*) FROM runs WHERE sub_id = ? AND stage = ? AND outcome = ?`, subID, stage, outcome).Scan(&n)
+	err := t.queryRow(`SELECT COUNT(*) FROM runs WHERE sub_id = ? AND stage = ? AND outcome = ?
+		AND id > COALESCE((SELECT MAX(run_id) FROM requests WHERE sub_id = ? AND kind = ?), 0)`,
+		subID, stage, model.Changes, subID, model.ReqRounds).Scan(&n)
 	return n, err
 }
 

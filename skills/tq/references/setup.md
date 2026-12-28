@@ -37,11 +37,19 @@ Read the whole config first.
   - `handler`: `human`, `agent` (+ `skill`: `tq/dev` is a section of the `tq` skill, a plain name is your
     own skill), `watch` (+ `until`), `terminal` (last);
   - `until` for watch stages: `prs_merged`, `release_started`, `image_published`, `chart_updated`,
-    `artifact_published` — needs an adapter that reports it;
+    `artifact_published` — needs an adapter that reports it; `until = "signal"` with `signal = "<name>"`
+    waits for an event of any system (an approval, a signature): a `signals` adapter or `tq signal`
+    reports it, and the stage needs no repository. An agent stage right after a watch stage starts by itself
+    once the watcher moves the subtask, as after another agent's report; a move by the person starts nothing;
   - `push = true` on an agent stage — the agent merges into the default branch itself, no PR; tq
     records the pushed commit for release lookup (`references/push.md`). For people who work without PRs;
+  - `workdir = "task"` on an agent stage — the agent works in the task folder, without a repository: for
+    work without code (a report, a draft, an analysis). By default an agent works in a worktree of the
+    subtask's repository. A route with a worktree agent, a push or a watch stage works with code, and tq
+    does not create its subtasks without `--repo`;
   - `continue = "Dev"` — the agent continues that stage's session; `on_changes = "Dev"` + `max_rounds` — where
-    a "changes" outcome returns and how many rounds before the person is called; `optional` — the stage can
+    a "changes" outcome returns and how many rounds before the person is called (then the subtask waits there
+    unstarted, and the person's answer to the request becomes that agent's task); `optional` — the stage can
     be skipped per subtask; `requires = "check"` — needs a post-release check; `start_after =
     "release_deployed"` — the agent starts after the rollout;
   - `wake = "Dev"` on a stage where something can break after the agent handed work over (PR review,
@@ -51,8 +59,10 @@ Read the whole config first.
     `[profiles.*.skills]` swap them. Without `wake` only the person is called. With an adapter, propose
     `wake = "Dev"` on its watch stages.
 
-  Ask whether there are subtasks without code worth tracking by stages (approvals, waiting for others):
-  add a route like `{stage = "Waiting", handler = "human", title = "Waiting for others"}`. Do not add
+  Ask whether there are subtasks without code worth tracking by stages (approvals, waiting for others,
+  reports): add a route of human stages like `{stage = "Waiting", handler = "human", title = "Waiting for
+  others"}`, agent stages with `workdir = "task"`, and `until = "signal"` stages where another system
+  says when to go on. Do not add
   stages "just in case": empty columns only clutter.
 - **Post-release checks** (`[checks]`): what the person looks at after a deploy — dashboards, metrics,
   logs, alerts, how long. One entry per kind of service: `title`, `text` (the observation agent's brief),

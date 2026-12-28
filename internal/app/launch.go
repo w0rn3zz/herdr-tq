@@ -26,12 +26,103 @@ type RunStarted struct {
 
 // StartAgent starts the agent of the subtask's current stage: worktree, brief, tab or background.
 func (a *App) StartAgent(ctx context.Context, taskRef, suffix string) (RunStarted, error) {
-	return a.startAgent(ctx, taskRef, suffix, startContinue)
+	return a.startAgent(ctx, taskRef, suffix, startContinue, "")
+}
+
+// moved is a subtask an agent's report or the watcher moved to stage, not me.
+type moved struct{ task, suffix, stage string }
+
+// autostart starts the agent of a stage the subtask was moved to by an agent or the watcher: the pipeline does not
+// wait for me. A stage with start_after waits for its own event; a failed start is a request to me.
+func (a *App) autostart(ctx context.Context, m moved) (RunStarted, bool) {
+	if a.Runtime == nil || a.Runtime.Exec == nil {
+		return RunStarted{}, false
+	}
+	var st model.Stage
+	if err := a.store.Read(ctx, func(tx *store.Tx) error {
+		_, s, err := a.taskSub(tx, m.task, m.suffix)
+		if err == nil {
+			st, _ = a.cfg.Routes[s.Route].Stage(m.stage)
+		}
+		return err
+	}); err != nil || st.Handler != model.HandlerAgent || st.StartAfter != "" {
+		return RunStarted{}, false
+	}
+	started, err := a.StartAgent(ctx, m.task, m.suffix)
+	if err != nil {
+		a.store.Write(ctx, func(tx *store.Tx) error {
+			t, s, e := a.taskSub(tx, m.task, m.suffix)
+			if e != nil {
+				return e
+			}
+			_, e = tx.OpenRequestOnce(t.ID, &s.ID, model.ReqStalled, i18n.T("Could not start the agent of stage %s: %v. To start it: tq run %s/%s", m.stage, err, m.task, m.suffix), "autostart:"+m.stage)
+			return e
+		})
+		return RunStarted{}, false
+	}
+	return started, true
+}
+
+func (a *App) autostartAll(ctx context.Context, ms []moved) {
+	for _, m := range ms {
+		a.autostart(ctx, m)
+	}
+}
+
+// openSession is the live session of the subtask's current stage when tq does not drive it: the subtask waits
+// at a tab agent stage without a run.
+func (a *App) openSession(ctx context.Context, s store.Subtask) (store.Run, bool) {
+	st, _ := a.cfg.Routes[s.Route].Stage(s.Stage)
+	if a.Runtime == nil || a.Runtime.Exec == nil || s.Status != model.SubActive || st.Handler != model.HandlerAgent ||
+		st.Background || (s.Phase != model.PhaseReady && s.Phase != model.PhaseFailed) {
+		return store.Run{}, false
+	}
+	if a.store.Read(ctx, func(tx *store.Tx) error { _, err := tx.ActiveRun(s.ID); return err }) == nil {
+		return store.Run{}, false
+	}
+	return a.previousTab(ctx, s, st, 0, s.Worktree)
+}
+
+// adopt makes the session the stage's run without a word to the agent: I gave it the task in its tab myself,
+// so my requests it answers close.
+func (a *App) adopt(ctx context.Context, s store.Subtask, prev store.Run, by string) (int64, error) {
+	var id int64
+	err := a.store.Write(ctx, func(tx *store.Tx) error {
+		run, err := tx.InsertRun(store.Run{SubID: s.ID, Stage: s.Stage, Mode: model.RunTab, Agent: prev.Agent, Terminal: prev.Terminal, Session: prev.Session})
+		if err != nil {
+			return err
+		}
+		id = run.ID
+		if err := tx.SetSubPhase(s.ID, model.PhaseRunning); err != nil {
+			return err
+		}
+		for _, k := range []model.RequestKind{model.ReqRounds, model.ReqFailure} {
+			if _, err := tx.CloseRequests(s.TaskID, &s.ID, k); err != nil {
+				return err
+			}
+		}
+		return tx.AddEvent(s.TaskID, &s.ID, a.Actor, "agent.attached", payload(map[string]any{"run": run.ID, "terminal": prev.Terminal, "stage": s.Stage, "by": by}))
+	})
+	return id, err
+}
+
+// adoptAt: an agent without a run reports from its worktree (told in its tab after the round limit or a failure).
+func (a *App) adoptAt(ctx context.Context, cwd string) int64 {
+	var s store.Subtask
+	if cwd == "" || a.store.Read(ctx, func(tx *store.Tx) error { var err error; s, err = tx.SubByWorktree(cwd); return err }) != nil {
+		return 0
+	}
+	prev, ok := a.openSession(ctx, s)
+	if !ok {
+		return 0
+	}
+	id, _ := a.adopt(ctx, s, prev, "report")
+	return id
 }
 
 // StartFresh opens a new session in a new tab even if the stage has a session to continue.
 func (a *App) StartFresh(ctx context.Context, taskRef, suffix string) (RunStarted, error) {
-	return a.startAgent(ctx, taskRef, suffix, startFresh)
+	return a.startAgent(ctx, taskRef, suffix, startFresh, "")
 }
 
 type startMode int
@@ -62,10 +153,11 @@ func (a *App) AttachAgent(ctx context.Context, taskRef, suffix string) (RunStart
 	if _, live := a.previousTab(ctx, s, st, 0, s.Worktree); !live {
 		return RunStarted{}, usage("stage %s has no open agent session — start the agent: tq run %s/%s", s.Stage, taskRef, suffix)
 	}
-	return a.startAgent(ctx, taskRef, suffix, startAttach)
+	return a.startAgent(ctx, taskRef, suffix, startAttach, "")
 }
 
-func (a *App) startAgent(ctx context.Context, taskRef, suffix string, mode startMode) (RunStarted, error) {
+// decision is what I told the agent to do, added to its brief or to the message in its live session.
+func (a *App) startAgent(ctx context.Context, taskRef, suffix string, mode startMode, decision string) (RunStarted, error) {
 	var out RunStarted
 	if a.Runtime == nil || a.Runtime.Exec == nil {
 		return out, errNoRuntime
@@ -87,7 +179,7 @@ func (a *App) startAgent(ctx context.Context, taskRef, suffix string, mode start
 			return usage("stage %s is not handled by an agent", s.Stage)
 		case len(a.cfg.AgentFor(t.Profile, st)) == 0:
 			return usage("profile %s has no agent command (agent)", t.Profile)
-		case !st.Background && s.Repo == "" && s.Worktree == "":
+		case st.InWorktree() && s.Repo == "" && s.Worktree == "":
 			return usage("subtask %s/%s has no repository: tq sub update %s/%s --repo <path to clone>", t.Key(), s.Suffix, t.Key(), s.Suffix)
 		}
 		if _, err := tx.ActiveRun(s.ID); err == nil {
@@ -108,7 +200,11 @@ func (a *App) startAgent(ctx context.Context, taskRef, suffix string, mode start
 
 	branch := branchName(t, s)
 	folder := s.Worktree
-	if !st.Background && folder == "" {
+	if st.InTaskDir() {
+		if folder, err = a.taskDir(ctx, t.ID); err != nil {
+			return fail(err)
+		}
+	} else if st.InWorktree() && folder == "" {
 		if folder, err = a.git().Worktree(ctx, config.Expand(s.Repo), config.Expand(a.cfg.WorktreesDir), branch); err != nil {
 			return fail(err)
 		}
@@ -137,6 +233,11 @@ func (a *App) startAgent(ctx context.Context, taskRef, suffix string, mode start
 	if err != nil {
 		return fail(err)
 	}
+	said := ""
+	if decision != "" {
+		said = "\n\n" + i18n.T("The human's decision: %s", decision)
+		brief += said
+	}
 	if err := os.MkdirAll(a.Runtime.RunsDir, 0o755); err != nil {
 		return fail(err)
 	}
@@ -157,7 +258,7 @@ func (a *App) startAgent(ctx context.Context, taskRef, suffix string, mode start
 		if mode == startAttach {
 			text = attachText(t, s, st, a.skillRef(t.Profile, a.cfg.SkillFor(t.Profile, st)), briefPath)
 		}
-		if err := a.Runtime.Exec.Send(ctx, prev.Terminal, text); err != nil {
+		if err := a.Runtime.Exec.Send(ctx, prev.Terminal, text+said); err != nil {
 			return fail(err)
 		}
 		h = agents.Handle{Terminal: prev.Terminal}
@@ -182,7 +283,7 @@ func (a *App) startAgent(ctx context.Context, taskRef, suffix string, mode start
 			return err
 		}
 		wt := s.Worktree
-		if !st.Background {
+		if st.InWorktree() {
 			wt, s.Branch = folder, branch
 		}
 		if err := tx.UpdateSubWorkspace(s.ID, s.Branch, wt, model.PhaseRunning); err != nil {
@@ -201,7 +302,7 @@ func (a *App) startAgent(ctx context.Context, taskRef, suffix string, mode start
 		return err
 	})
 	out.Suffix, out.Run, out.Terminal, out.Brief = s.Suffix, run.ID, h.Terminal, briefPath
-	if !st.Background {
+	if st.InWorktree() {
 		out.Worktree = folder
 	}
 	return out, err
@@ -285,7 +386,9 @@ func (a *App) brief(ctx context.Context, t store.Task, s store.Subtask, st model
 	if dir, err := a.taskDir(ctx, t.ID); err == nil {
 		b.WriteString("- " + i18n.T("Task folder `%s` — for artifacts that must outlive the worktree: notes, exports, logs.", dir) + "\n")
 	}
-	if !st.Background {
+	if st.InTaskDir() {
+		b.WriteString("- " + i18n.T("You work in the task folder, there is no repository at this stage.") + "\n")
+	} else if st.InWorktree() {
 		b.WriteString("- " + i18n.T("Working directory `%s`, branch `%s` — do not rename it: the board finds the PR by it.", folder, branch) + "\n")
 		if len(me.Worktrees) > 1 {
 			b.WriteString("- " + i18n.T("Other repositories of the subtask, same branch: `%s`.", strings.Join(me.Worktrees[1:], "`, `")) + "\n")
@@ -302,7 +405,11 @@ func (a *App) brief(ctx context.Context, t store.Task, s store.Subtask, st model
 		b.WriteString("- " + i18n.T("Depends on `%s` (until %s): %s.", d.On, d.Until, state) + "\n")
 	}
 
-	fmt.Fprintf(&b, "\n## %s\n\n%s\n", i18n.T("How to report"), i18n.T("From the working directory (outside it, with `--run %d`):", runID))
+	how := i18n.T("From the working directory (outside it, with `--run %d`):", runID)
+	if st.InTaskDir() {
+		how = i18n.T("With `--run %d`: the task folder is shared by all its subtasks.", runID)
+	}
+	fmt.Fprintf(&b, "\n## %s\n\n%s\n", i18n.T("How to report"), how)
 	for _, o := range st.Outcomes() {
 		b.WriteString("- " + i18n.T("`tq report %s \"summary\"` — %s.", o, o.Hint()) + "\n")
 	}
@@ -397,7 +504,9 @@ func (a *App) repoTrusted(ctx context.Context, repo string) bool {
 // previousTab is the tab whose session the stage continues: the continue stage's or its own previous one
 // (back for rework); a one-off agent is always fresh. live means the tab is still open.
 func (a *App) previousTab(ctx context.Context, s store.Subtask, st model.Stage, runID int64, folder string) (store.Run, bool) {
-	if st.Background || s.Worktree == "" || s.Worktree != folder || (st.Continue == "" && a.oneOff(s.Route, st)) {
+	// A session is resumed only from the folder it ran in; the task folder is the same for the whole task.
+	here := st.InTaskDir() || (s.Worktree != "" && s.Worktree == folder)
+	if st.Background || !here || (st.Continue == "" && a.oneOff(s.Route, st)) {
 		return store.Run{}, false
 	}
 	route := a.cfg.Routes[s.Route]
@@ -447,7 +556,9 @@ func (a *App) openTab(ctx context.Context, t store.Task, s store.Subtask, st mod
 				return agents.Handle{}, "", i18n.Errorf("mark %s as trusted: %w", dir, err)
 			}
 		}
-		dirs = append(dirs, dir)
+		if dir != folder {
+			dirs = append(dirs, dir)
+		}
 	}
 	argv, session := a.launchArgv(agent, t, rc, resume, st.Background, dirs...)
 	h, err := a.Runtime.Exec.Start(ctx, agents.Spec{

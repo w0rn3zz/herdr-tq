@@ -311,6 +311,9 @@ func (r *runner) dispatch(ctx context.Context, args []string) error {
 		toPrint   = c.fs.Bool("print", false, "")
 		export    = c.fs.Bool("export", false, "")
 		commit    = c.fs.String("commit", "", "")
+		failed    = c.fs.Bool("fail", false, "")
+		sigText   = c.fs.String("text", "", "")
+		sigURL    = c.fs.String("url", "", "")
 		skip      multi
 		after     multi
 		drop      multi
@@ -343,7 +346,7 @@ func (r *runner) dispatch(ctx context.Context, args []string) error {
 	if strings.HasPrefix(name, "project ") {
 		return r.project(ctx, cmd, pos, *all, *none, *folder, *clearPath)
 	}
-	if (name == "sub add" || name == "sub update") && *repo != "" && *repo != "." && *repo != ".." && !strings.Contains(*repo, "/") {
+	if (name == "sub add" || name == "sub update" || name == "check promote") && *repo != "" && *repo != "." && *repo != ".." && !strings.Contains(*repo, "/") {
 		ref, _, _ := strings.Cut(pos[0], "/")
 		*repo, err = r.resolveRepo(ctx, ref, *repo)
 		if err != nil {
@@ -630,6 +633,12 @@ func (r *runner) dispatch(ctx context.Context, args []string) error {
 			return err
 		}
 		return r.subCreated(res)
+	case "signal":
+		task, sub, err := splitSub(pos[0])
+		if err != nil {
+			return err
+		}
+		return r.task(r.app.Signal(ctx, task, sub, app.SignalFact{Name: pos[1], Done: !*failed, Failed: *failed, Text: *sigText, URL: *sigURL}))
 	case "move":
 		task, sub, err := splitSub(pos[0])
 		if err != nil {
@@ -734,7 +743,7 @@ func (r *runner) dispatch(ctx context.Context, args []string) error {
 		if err != nil {
 			return usageErr("item number: %s", pos[1])
 		}
-		res, err := r.app.CheckPromote(ctx, pos[0], n, pos[2], *route)
+		res, err := r.app.CheckPromote(ctx, pos[0], n, pos[2], *route, *repo)
 		if err != nil {
 			return err
 		}

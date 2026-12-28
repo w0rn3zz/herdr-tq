@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -24,6 +25,36 @@ func (f fakePRs) Find(_ context.Context, t facts.WatchTarget) ([]facts.PRFact, e
 		return facts, nil
 	}
 	return nil, errors.New("bitbucket unavailable")
+}
+
+type fakeSignals struct {
+	asked []string
+	facts []facts.SignalFact
+}
+
+func (f *fakeSignals) Find(_ context.Context, t facts.WatchTarget) ([]facts.SignalFact, error) {
+	f.asked = append(f.asked, t.Key)
+	return f.facts, nil
+}
+
+// The signals adapter is asked only about tasks with a subtask waiting for a signal, and its fact moves it on.
+func TestSignalsAskedOnlyWhenAwaited(t *testing.T) {
+	ctx := context.Background()
+	me, w := setup(t)
+	for _, key := range []string{"PROJ-1", "PROJ-2"} {
+		must(me.NewTask(ctx, "", key, ""))(t)
+		must(me.AddSub(ctx, key, app.SubSpec{Suffix: "a", Title: "A", Route: "approval"}))(t)
+		must(me.StartTask(ctx, key))(t)
+	}
+	must(me.MoveSub(ctx, "PROJ-2", "a", "Approval", ""))(t)
+	sig := &fakeSignals{facts: []facts.SignalFact{{Sub: "a", Name: "legal_approved", Done: true}}}
+	w.Signals = sig
+	if _, err := w.Once(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(sig.asked, []string{"PROJ-2"}) || must(me.Show(ctx, "PROJ-2"))(t).Subtasks[0].Stage != "Done" {
+		t.Fatalf("asked about %v; PROJ-2 must move on", sig.asked)
+	}
 }
 
 func setup(t *testing.T) (*app.App, *Watcher) {
@@ -58,7 +89,7 @@ func TestOnceAppliesFactsAndRecordsErrors(t *testing.T) {
 		if _, err := me.NewTask(ctx, "", key, ""); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := me.AddSub(ctx, key, app.SubSpec{Suffix: "a", Title: "A"}); err != nil {
+		if _, err := me.AddSub(ctx, key, app.SubSpec{Suffix: "a", Title: "A", Repo: clone(t)}); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := me.MoveSub(ctx, key, "a", "Review", "the watcher will find the PR"); err != nil {
@@ -163,7 +194,7 @@ func TestReleaseFactsApplied(t *testing.T) {
 	ctx := context.Background()
 	me, w := setup(t)
 	must(me.NewTask(ctx, "", "PROJ-1", ""))(t)
-	must(me.AddSub(ctx, "PROJ-1", app.SubSpec{Suffix: "a", Title: "A", Route: "feature-service"}))(t)
+	must(me.AddSub(ctx, "PROJ-1", app.SubSpec{Suffix: "a", Title: "A", Route: "feature-service", Repo: clone(t)}))(t)
 	must(me.MoveSub(ctx, "PROJ-1", "a", "Merged", ""))(t)
 	rel := &fakeReleases{facts: map[string][]facts.ReleaseFact{}}
 	w.Releases = rel
@@ -230,4 +261,14 @@ func TestPRsCadence(t *testing.T) {
 			t.Fatalf("after %s (force=%v): PR polls %d, expected %d", step.after, step.force, c.n, step.want)
 		}
 	}
+}
+
+// clone is a folder that passes for a local clone: tq checks only that it has .git.
+func clone(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return dir
 }

@@ -25,12 +25,15 @@ If the brief also names addon skills, load them too; where they disagree with th
 
 ## Contract for an agent on a stage
 
-The stage brief is in the first message. Run commands from your worktree.
+The stage brief is in the first message. Run commands from your worktree; in the task folder (a stage with
+`workdir = "task"`) add `--run N` from the brief.
 
 - `tq report success "outcome"` — the stage is done and the subtask moves on; `tq report fail "what blocks it"`.
 - `tq link pr <url>` — right after you open a PR.
 - Ask questions directly in the chat. A background agent uses `tq ask "question"`.
 - A brief for a new stage arrives in the same session — continue with it.
+- The person gave you a task in the chat between stages (say, after the review round limit): do it and report
+  as usual with `tq report` from your worktree — tq takes it as this session's run.
 - Need another repository — `tq worktree add <path to clone>`: tq creates a worktree on the subtask branch and
   prints the path. Do not set up your own worktree or clone — tq won't see it or clean it up. Ask where the clone is.
 - Artifacts that must outlive the worktree (notes, exports, logs) go to the task folder from the brief, not the repository.
