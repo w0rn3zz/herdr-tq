@@ -12,7 +12,6 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"go.asvdev.tech/herdr-tq/internal/app"
-	"go.asvdev.tech/herdr-tq/internal/i18n"
 	"go.asvdev.tech/herdr-tq/internal/store"
 )
 
@@ -46,32 +45,10 @@ func validTemplateName(name string) bool {
 }
 
 func templateFiles(base, name string) (map[string][]byte, error) {
-	files := map[string][]byte{}
-	guide := i18n.T("# Project\n\nDescribe the purpose and link the relevant documentation and repositories.")
 	switch name {
-	case "", "default":
-
-	case "university":
-		guide = i18n.T("# Coursework\n\nLink course materials, report templates and submission requirements.")
-	case "fullstack":
-		guide = i18n.T("# Application\n\nLink the client and server guides, local setup and test commands.")
-	default:
-		var err error
-		files, err = customSeed(base, name)
-		if err != nil {
-			return nil, err
-		}
+	case "", "default", "university", "fullstack":
+		return nil, nil
 	}
-	if files[".tq/CONTEXT.md"] == nil {
-		files[".tq/CONTEXT.md"] = []byte(guide + "\n")
-	}
-	if files[".tq/rules.md"] == nil {
-		files[".tq/rules.md"] = []byte(i18n.T("# Rules\n\nLink existing instructions here. Keep this file short.") + "\n")
-	}
-	return files, nil
-}
-
-func customSeed(base, name string) (map[string][]byte, error) {
 	files := map[string][]byte{}
 	if !validTemplateName(name) {
 		return nil, usageErr("invalid project template %q", name)
@@ -81,32 +58,22 @@ func customSeed(base, name string) (map[string][]byte, error) {
 		if err != nil {
 			return err
 		}
-		if d.IsDir() {
-			return nil
-		}
 		rel, err := filepath.Rel(dir, path)
 		if err != nil {
 			return err
 		}
-		if !d.Type().IsRegular() || (rel != "template.toml" && rel != "CONTEXT.md" && rel != "rules.md" && !strings.HasPrefix(rel, "skills/") && !strings.HasPrefix(rel, "files/")) {
+		switch rel {
+		case "CONTEXT.md", "rules.md", "skills":
+			return usageErr("legacy template entry %s: move instructions to files/AGENTS.md or files/CLAUDE.md and skills to the profile", rel)
+		}
+		if strings.EqualFold(d.Name(), ".tq") || strings.EqualFold(d.Name(), ".git") || strings.HasPrefix(d.Name(), ".env") {
 			return usageErr("invalid template file %s", path)
 		}
-		dest := ".tq/" + rel
-		if rel == "template.toml" {
-			dest = rel
+		if d.IsDir() {
+			return nil
 		}
-		if strings.HasPrefix(rel, "files/") {
-			dest = strings.TrimPrefix(rel, "files/")
-			if dest == "template.toml" {
-				return usageErr("invalid template file %s", path)
-			}
-		}
-		for part := range strings.SplitSeq(dest, "/") {
-			if strings.EqualFold(part, ".git") || strings.HasPrefix(part, ".env") {
-				return usageErr("invalid template file %s", path)
-			}
-		}
-		if _, ok := files[dest]; ok {
+		dest, starter := strings.CutPrefix(rel, "files/")
+		if !d.Type().IsRegular() || (starter && dest == "template.toml") || (!starter && rel != "template.toml") {
 			return usageErr("invalid template file %s", path)
 		}
 		files[dest], err = os.ReadFile(path)
@@ -122,6 +89,9 @@ func customSeed(base, name string) (map[string][]byte, error) {
 }
 
 func installSeed(dir string, files map[string][]byte) error {
+	if len(files) == 0 {
+		return nil
+	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return err

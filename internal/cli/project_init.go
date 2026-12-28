@@ -2,12 +2,9 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 
 	"go.asvdev.tech/herdr-tq/internal/app"
@@ -70,7 +67,7 @@ func (r *runner) projectAction(ctx context.Context, op string, args []string, ed
 	}
 	if edit {
 		if len(files) == 0 {
-			return usageErr("no context files: run tq project init")
+			return usageErr("no AGENTS.md or CLAUDE.md in the project root")
 		}
 		return r.openProject(dir, files[0].Path)
 	}
@@ -79,9 +76,6 @@ func (r *runner) projectAction(ctx context.Context, op string, args []string, ed
 	} else {
 		for _, f := range files {
 			fmt.Fprintln(r.out, f.Path)
-			if f.Warning != "" {
-				fmt.Fprintln(r.out, f.Warning)
-			}
 		}
 	}
 	return nil
@@ -123,10 +117,7 @@ func (r *runner) initProject(ctx context.Context, args []string, name, template 
 				return err
 			}
 		}
-		if err := installSeed(dir, seed); err != nil {
-			return err
-		}
-		return excludeLocalContext(dir)
+		return installSeed(dir, seed)
 	})
 	if err != nil {
 		return err
@@ -148,40 +139,6 @@ func checkProjectRoot(ctx context.Context, dir string) error {
 		return usageErr("initialize the original project outside the linked worktree: %s", dir)
 	}
 	return nil
-}
-
-// Keep project guidance local without touching tracked ignore rules.
-func excludeLocalContext(dir string) error {
-	git := filepath.Join(dir, ".git")
-	info, err := os.Lstat(git)
-	if errors.Is(err, fs.ErrNotExist) || err == nil && !info.IsDir() {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	root, err := os.OpenRoot(git)
-	if err != nil {
-		return err
-	}
-	defer root.Close()
-	if err = root.MkdirAll("info", 0755); err != nil {
-		return err
-	}
-	const path = "info/exclude"
-	body, err := root.ReadFile(path)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	if strings.Contains("\n"+string(body)+"\n", "\n/.tq/\n") {
-		return nil
-	}
-	f, err := root.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644)
-	if err != nil {
-		return err
-	}
-	_, err = f.WriteString("\n/.tq/\n")
-	return errors.Join(err, f.Close())
 }
 
 func initEmptyRepo(ctx context.Context, dir string) error {

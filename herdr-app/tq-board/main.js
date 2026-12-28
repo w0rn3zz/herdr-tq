@@ -157,8 +157,7 @@ const RU = {
   "Next: {0}": "Дальше: {0}",
   "Code": "Код",
   "Open in {0}": "Открыть в {0}",
-  "Set up context": "Создать контекст",
-  "Edit context": "Изменить контекст",
+  "Open instructions": "Открыть инструкции",
   "Open in IDE": "Открыть в IDE",
   "custom text": "свой текст",
   "not set": "не задано",
@@ -967,8 +966,7 @@ export default class Board extends View {
       if (p.path && this.projectFolder.value() === p.path) {
         rows.push(h_flex().gap(6).flex_wrap()
           .child(this.button(t, "open-project", tr("Open in IDE"), "", (cx) => this.act(cx, ["project", "open", p.key], "")))
-          .child(this.button(t, "init-context", tr("Set up context"), "", (cx) => this.changeProject(cx, ["init", "--name", p.name, "--", p.path])))
-          .child(this.button(t, "edit-context", tr("Edit context"), "", (cx) => this.act(cx, ["project", "context", p.key, "--edit"], ""))));
+          .child(this.button(t, "open-instructions", tr("Open instructions"), "", (cx) => this.act(cx, ["project", "context", p.key, "--edit"], ""))));
       }
       rows.push(h_flex().gap(10).children(["#60A5FA", "#34D399", "#FBBF24", "#F87171", "#A78BFA", "#F472B6"].map((color) =>
         div().id("color-" + color).size(20).rounded(10).bg(color).cursor_pointer().border_2()

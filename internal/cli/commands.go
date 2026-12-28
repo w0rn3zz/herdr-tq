@@ -34,9 +34,9 @@ var commands = []command{
 	{group: "", name: "init", flags: []string{"force", "from EXAMPLE"}, help: "only create ~/.config/tq/config.toml from the example"},
 
 	{group: "Projects", name: "project template", args: "save <name>", min: 2},
-	{group: "Projects", name: "project init", args: "[<path>]", flags: []string{"template NAME", "name NAME"}},
+	{group: "Projects", name: "project init", args: "[<path>]", flags: []string{"template NAME", "name NAME"}, help: "link a project folder and optionally apply a template"},
 	{group: "Projects", name: "project open", args: "[<project>]"},
-	{group: "Projects", name: "project context", args: "[<project>]", flags: []string{"edit"}},
+	{group: "Projects", name: "project context", args: "[<project>]", flags: []string{"edit"}, help: "list root AGENTS.md and CLAUDE.md paths, --edit opens the first available file"},
 	{group: "Projects", name: "project detach", args: "[<project>]"},
 	{group: "Projects", name: "project list", flags: []string{"all"}},
 	{group: "Projects", name: "project new", args: "<name>", min: 1, flags: []string{"path PATH"}},

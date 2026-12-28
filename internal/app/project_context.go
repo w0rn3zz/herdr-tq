@@ -1,7 +1,6 @@
 package app
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -14,8 +13,7 @@ import (
 )
 
 type ContextFile struct {
-	Path    string `json:"path"`
-	Warning string `json:"warning,omitempty"`
+	Path string `json:"path"`
 }
 
 // Only pass pointers. Project documents may be large or require a separate access grant.
@@ -32,11 +30,8 @@ func ProjectContext(dir string) ([]ContextFile, error) {
 		return nil, err
 	}
 	defer root.Close()
-	for _, doc := range []struct {
-		name  string
-		limit int
-	}{{".tq/CONTEXT.md", 100}, {".tq/rules.md", 50}, {"AGENTS.md", 0}, {"CLAUDE.md", 0}} {
-		info, err := root.Stat(doc.name)
+	for _, name := range []string{"AGENTS.md", "CLAUDE.md"} {
+		info, err := root.Lstat(name)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
@@ -46,25 +41,7 @@ func ProjectContext(dir string) ([]ContextFile, error) {
 		if !info.Mode().IsRegular() {
 			continue
 		}
-		file := ContextFile{Path: filepath.Join(dir, doc.name)}
-		if doc.limit > 0 {
-			f, err := root.Open(doc.name)
-			if err != nil {
-				return nil, err
-			}
-			scan := bufio.NewScanner(f)
-			for n := 1; scan.Scan(); n++ {
-				if n > doc.limit {
-					file.Warning = i18n.T("%s exceeds the suggested %d lines", doc.name, doc.limit)
-					break
-				}
-			}
-			f.Close()
-			if scan.Err() != nil {
-				file.Warning = scan.Err().Error()
-			}
-		}
-		files = append(files, file)
+		files = append(files, ContextFile{Path: filepath.Join(dir, name)})
 	}
 	return files, nil
 }
@@ -95,14 +72,8 @@ func (a *App) writeProject(ctx context.Context, b *strings.Builder, t store.Task
 		fmt.Fprintln(b, i18n.T("Project context unavailable: %v", err))
 		return
 	}
-	if skills := filepath.Join(dir, ".tq", "skills"); dirExists(skills) {
-		fmt.Fprintln(b, i18n.T("Project skills, consult as needed: %s", skills))
-	}
 	for _, f := range files {
 		fmt.Fprintln(b, "- "+f.Path)
-		if f.Warning != "" {
-			fmt.Fprintln(b, f.Warning)
-		}
 	}
 }
 
