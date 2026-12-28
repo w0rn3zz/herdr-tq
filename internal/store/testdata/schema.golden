@@ -4,6 +4,8 @@ CREATE UNIQUE INDEX project_path ON projects(path) WHERE path <> '';
 
 CREATE UNIQUE INDEX runs_one_active ON runs(sub_id) WHERE status = 'running';
 
+CREATE INDEX task_tags_by_tag ON task_tags(tag_id);
+
 CREATE INDEX tasks_project ON tasks(project);
 
 CREATE TABLE checklist (
@@ -106,6 +108,8 @@ CREATE TABLE runs (
   ended_at   TEXT
 , project_dir TEXT NOT NULL DEFAULT '');
 
+CREATE TABLE sqlite_sequence(name,seq);
+
 CREATE TABLE sub_worktrees (
   sub_id INTEGER NOT NULL REFERENCES subtasks,
   repo   TEXT NOT NULL,
@@ -134,6 +138,18 @@ CREATE TABLE subtasks (
   deployed_at      TEXT,
   rank             REAL NOT NULL,
   UNIQUE (task_id, suffix)
+);
+
+CREATE TABLE tags (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL UNIQUE,
+    color TEXT NOT NULL
+);
+
+CREATE TABLE task_tags (
+    task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+    PRIMARY KEY (task_id, tag_id)
 );
 
 CREATE TABLE tasks (

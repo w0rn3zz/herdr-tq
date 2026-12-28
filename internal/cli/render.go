@@ -61,6 +61,9 @@ func tags(l model.Labels, v app.TaskView) string {
 	if l.Paused && v.PausedUntil != nil {
 		t = append(t, i18n.T("paused until %s", v.PausedUntil.Local().Format("02.01")))
 	}
+	for _, tag := range v.Tags {
+		t = append(t, tag.Name)
+	}
 	if len(t) == 0 {
 		return ""
 	}
