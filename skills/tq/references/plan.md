@@ -37,6 +37,33 @@ Write to the registry only through `tq` (`tq --help`). Read with `tq show <task>
   and `tq project restore <key>`. Archived tasks stay visible in the combined board.
   All commands support `--json`.
 
+## Local task description
+
+When creating or picking up a task, check `tq show <key> --json`. Only for a task
+without a tracker ticket, use `DESCRIPTION.md` in the folder from `tq dir show <key>`.
+Read it before planning. If missing, create it from the request in the person's language.
+Preserve existing notes. Omit unknown details and optional sections that do not apply.
+
+```markdown
+# <Task title>
+
+## Context
+<What is difficult today and for whom?>
+
+## Expected result
+<What should the person be able to do when this is done?>
+
+## Acceptance criteria (when known)
+<How can we verify the result?>
+
+## Constraints (optional)
+<Agreed boundaries or exclusions.>
+```
+
+Use the optional checklist for manual steps that need separate tracking. Avoid
+duplicating the description or planned subtasks. Preserve existing checklist items
+and read them alongside the description. Carry relevant constraints into subtask notes.
+
 ## Planning
 
 - Bring from the tracker — `tq import KEY`.

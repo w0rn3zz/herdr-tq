@@ -125,6 +125,7 @@ const RU = {
   "Left before closing": "Что осталось до закрытия",
   "Nothing — ready to close": "Ничего — можно закрывать",
   "No subtasks or items": "Нет подзадач и пунктов",
+  "Description": "Описание",
   "Checklist": "Чек-лист",
   "Unpause": "Снять паузу",
   "Pause 3 days": "Пауза 3 дня",
@@ -429,6 +430,7 @@ export default class Board extends View {
       const r = await this.tq(["board", "--all"]);
       if (r.code !== 0 || !r.body) throw new Error(r.body?.error?.message || r.stderr || tr("tq board: exit code {0}", r.code));
       this.board = r.body;
+      this.loadDescription(cx);
       const was = lang;
       lang = this.board.language === "ru" ? "ru" : "en";
       if (lang !== was) this.makeInputs();
@@ -548,8 +550,26 @@ export default class Board extends View {
     return this.board?.tasks.find((x) => x.key === key) ?? null;
   }
 
+  loadDescription(cx) {
+    const task = this.sel && !this.sel.suffix && this.task(this.sel.key);
+    const path = task?.dir && !task.ticket ? task.dir + "/DESCRIPTION.md" : null;
+    const request = this.descriptionRequest = {};
+    if (path !== this.descriptionPath) this.description = "";
+    this.descriptionPath = path;
+    if (!path) return;
+    cx.spawn(async (cx) => {
+      const text = await readTextFile(path).catch(() => null);
+      if (request !== this.descriptionRequest) return;
+      const lines = (text ?? "").trim().split(/\r?\n/);
+      if (lines[0] === "# " + task.title) lines.shift();
+      this.description = lines.join("\n").trim();
+      cx.notify();
+    });
+  }
+
   select(cx, sel) {
     this.sel = sel;
+    this.loadDescription(cx);
     this.pendingStage = null;
     this.editing = null;
     this.picking = null;
@@ -1155,10 +1175,20 @@ export default class Board extends View {
     }));
   }
 
+  taskSummary(task) {
+    const { total, done, remaining } = task.labels;
+    const checks = task.checklist.filter((c) => !c.promoted_to);
+    const checked = checks.filter((c) => c.done).length;
+    // ComputeLabels lists open subtasks, unchecked items, then PRs in that order.
+    const open = total - done;
+    const rest = remaining.slice(0, open).concat(remaining.slice(open + checks.length - checked));
+    return { rest, progress: checks.length ? checked + "/" + checks.length : "" };
+  }
+
   taskCard(t, task, subs) {
     const sel = this.sel?.key === task.key && !this.sel.suffix;
     const dragging = this.drag?.kind === "task" && this.drag.key === task.key;
-    const rest = task.labels.remaining;
+    const { rest, progress } = this.taskSummary(task);
     const card = v_flex().id(`task-${task.key}`).p(10).gap(6).rounded(8).bg(t.background).border_1()
       .border_color(sel ? t.accent : t.border).cursor_pointer().hover((s) => s.border_color(sel ? t.accent : t.input))
       .when(dragging, (el) => el.opacity(0.3))
@@ -1176,6 +1206,7 @@ export default class Board extends View {
         .child(div().flex_1().min_w(0).child(this.mark(t, s.title))))));
     }
     if (task.labels.total > 0) card.child(this.progress(t, task.labels, 120));
+    if (progress) card.child(div().text_size(12).text_color(t.muted).child(tr("Checklist") + " · " + progress));
     if (task.status !== "done" && rest.length) {
       card.child(v_flex().gap(2).children(rest.slice(0, 2).map((r) => div().text_size(12).text_color(t.muted).truncate().child(r))));
       if (rest.length > 2) card.child(div().text_size(11).text_color(t.dim).child(tr("and {0} more", rest.length - 2)));
@@ -1429,6 +1460,10 @@ export default class Board extends View {
       .when(Boolean(task.ticket_status), (el) => el.child(this.pill(tr("Ticket: {0}", task.ticket_status), t.muted)))
       .when(Boolean(task.ticket_url), (el) => el.child(this.button(t, "ticket", tr("{0} ↗", task.ticket), "", () => openUrl(task.ticket_url))))
       .children(this.labelPills(t, task)));
+    if (this.description) {
+      panel.child(this.section(t, tr("Description")));
+      panel.child(TextView.markdown("description-" + task.key, this.description).selectable(true).text_size(12).text_color(t.foreground));
+    }
     this.actions(t, panel, [this.taskAgentGroup(t, task)]);
 
     if (task.requests.length) {
@@ -1436,10 +1471,11 @@ export default class Board extends View {
       for (const r of task.requests) panel.child(this.requestBox(t, task, r));
     }
 
-    if (task.status !== "done") {
+    const { rest, progress } = this.taskSummary(task);
+    if (task.status !== "done" && (rest.length || !task.labels.remaining.length)) {
       panel.child(this.section(t, tr("Left before closing")));
-      if (task.labels.remaining.length) {
-        panel.child(v_flex().gap(4).children(task.labels.remaining.map((r) => h_flex().gap(6).items_start()
+      if (rest.length) {
+        panel.child(v_flex().gap(4).children(rest.map((r) => h_flex().gap(6).items_start()
           .child(div().pt(6).child(this.dot(t.muted)))
           .child(div().flex_1().min_w(0).child(this.text(`rest-${r}`, r, 12, t.foreground))))));
       } else {
@@ -1466,7 +1502,7 @@ export default class Board extends View {
     }
 
     if (task.checklist.length) {
-      panel.child(this.section(t, tr("Checklist")));
+      panel.child(this.section(t, tr("Checklist") + (progress ? " · " + progress : "")));
       for (const c of task.checklist) {
         const promoted = Boolean(c.promoted_to);
         const key = `${task.key}:check-${c.n}`;

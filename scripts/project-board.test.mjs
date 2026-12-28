@@ -63,3 +63,40 @@ test("the project editor saves a folder with the name and supports clearing it",
     ["rename", "demo", "--clear", "--", "Demo"],
   ]);
 });
+
+test("checklist progress replaces repeated items but keeps open subtasks and PRs", () => {
+  const b = new Board();
+  const task = {
+    labels: { total: 2, done: 1, remaining: ["api: Dev", "item: test", "PR #4"] },
+    checklist: [{ text: "test" }, { done: true }, { promoted_to: "api" }],
+  };
+  const summary = b.taskSummary(task);
+  assert.deepEqual(summary.rest, ["api: Dev", "PR #4"]);
+  assert.equal(summary.progress, "1/2");
+  assert.equal(task.labels.remaining.length, 3);
+  assert.deepEqual(b.taskSummary({
+    labels: { total: 0, done: 0, remaining: ["item: test"] }, checklist: [{}],
+  }).rest, []);
+});
+
+test("descriptions stay with the selected local task and omit the repeated title", async () => {
+  const reads = [];
+  const BoardWithFiles = runInNewContext("(" + source.split("export default ")[1] + ")", {
+    View: class {}, readTextFile: async (path) => {
+      reads.push(path);
+      return "# Example\n\n## Context\nText";
+    },
+  });
+  const b = new BoardWithFiles();
+  b.board = { tasks: [{key:"a", title:"Example", dir:"/local"}, {key:"b", ticket:"EX-2", dir:"/remote"}] };
+  let pending;
+  const cx = { spawn(fn) { pending = fn(cx); }, notify() {} };
+  b.select(cx, {key:"a"});
+  await pending;
+  assert.equal(b.description, "## Context\nText");
+  b.select(cx, {key:"a"});
+  b.select(cx, {key:"b"});
+  await pending;
+  assert.equal(b.description, "");
+  assert.deepEqual(reads, ["/local/DESCRIPTION.md", "/local/DESCRIPTION.md"]);
+});
