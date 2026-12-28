@@ -35,12 +35,18 @@ search, create or select a project. Use the ellipsis beside its name to rename i
 choose a color, select a root folder, link extra clones or archive it. Archiving keeps the tasks
 visible in All projects. Restore a project from Archived projects.
 
-Press N or click + to create a task. All projects defaults to No project. In a project
-the form selects it for you. Click the project in a task's details to move it.
-These actions never launch an agent.
+Create tasks through your agent, `tq new` or `tq import`. Click the project in a task's details
+to move it. Filtering the board never changes the CLI's current directory.
+
+### Start a project
 
 ```sh
-tq project new "Example App" --path ~/src/example
+tq project init ~/src/example --name "Example App"
+tq project init ~/University --template university
+tq project init ~/src/MyApp --template fullstack
+cd ~/src/example
+tq project context
+tq project open
 tq project current
 tq project show example-app
 tq project repos example-app
@@ -50,6 +56,54 @@ tq new "Read the docs" --no-project
 tq list --project example-app
 tq list --no-project
 ```
+
+Use `tq project init` in the original folder. It creates missing folders and guidance files,
+preserving existing files. A linked Git worktree cannot be the project root. The default and
+`university` templates require no repository. `fullstack` initializes Git only in an empty folder
+outside a checkout. Make the first commit before using worktrees. Without an origin, a new branch
+starts at local HEAD. No remote, credentials or application dependencies are provisioned.
+
+The board initializes guidance when you create a project with a folder. For an existing binding,
+choose **Set up context**. **Edit context** and `tq project context --edit` open the first guidance
+file in the configured IDE. Use `tq project new "Example App" --path ~/src/example` to register a
+folder without writing files. `tq project detach [key]` removes the folder binding and manual
+clone links. Files, tasks and the project record remain. Repeat init with the same name to reconnect.
+
+### Shared guidance and templates
+
+Keep a short index of documentation in `.tq/CONTEXT.md` and common rules in `.tq/rules.md`.
+The CLI and briefs warn above 100 and 50 lines respectively. They never truncate the files.
+Planners and stage agents receive paths to these files and existing root `AGENTS.md` and
+`CLAUDE.md`. The request to keep guidance read-only is an agent instruction. No extra filesystem
+permissions or trust grants are made. Git roots get a local `/.tq/` exclusion in `.git/info/exclude`.
+
+Put a custom template beside config.toml under `templates/<name>/`. Run
+`tq project init <folder> --template <name>`. The template may contain `CONTEXT.md`, `rules.md`,
+`skills/` (installed under `.tq/`) and `files/` (copied relative to the project root). Use regular
+files without secrets. An optional `template.toml` selects existing defaults, for example
+`profile = "personal"` and `route = "documents"` on separate lines. Explicit flags win.
+The university template selects documents when configured. Plain init preserves existing defaults.
+Run `tq project template save <name>` in a project to save only those two settings to a new
+template. Add reusable rules and starter files yourself. No project data or history is exported.
+
+### Agent folders
+
+| Stage setting | Folder |
+| --- | --- |
+| `workdir = "project"` | Original folder of an active project, shared across tasks |
+| `workdir = "task"` | Task-specific folder for notes, exports and drafts |
+| `workdir = "repo"` (default) or `"worktree"` | Separate Git worktree |
+
+For shared documents use the `documents` route from [the example config](internal/config/example.toml).
+It needs no repository. Coordinate edits to the same document. In a shared folder use the current
+`--run N` to report. Project stages cannot push or continue sessions from another folder.
+
+New project worktrees use `<worktrees_dir>/<project-key>/<clone-name>-<clone-id>/sub-<subtask-id>`.
+Clone IDs are local to the registry and keyed by canonical clone path. Existing paths remain
+in use. Loose tasks keep their original layout. Git still requires distinct checked-out branches
+within a clone. Verify the branch and repository before reusing a worktree.
+
+### Repository selection
 
 Set or replace the root with `tq project path example-app .` and detach it with
 `tq project path example-app --clear`. Explicit project flags win, then a linked clone,
@@ -61,8 +115,7 @@ Use a unique checkout name with `tq sub add L-1 api "Fix API" --repo example-api
 or `tq sub update L-1/api --repo example-api`. Use a full path for duplicate names.
 The board keeps its explicit project selection independent of the window's working directory.
 
-Project keys
-stay stable across renames. Each clone can belong to one project. Linking a repository
+Project keys stay stable across renames. Each clone can belong to one project. Linking a repository
 does not grant trust or select the code target for a subtask.
 
 On upgrade from v0.2.0, existing tasks with the bundled personal profile become

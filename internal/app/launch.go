@@ -88,7 +88,7 @@ func (a *App) openSession(ctx context.Context, s store.Subtask) (store.Run, bool
 func (a *App) adopt(ctx context.Context, s store.Subtask, prev store.Run, by string) (int64, error) {
 	var id int64
 	err := a.store.Write(ctx, func(tx *store.Tx) error {
-		run, err := tx.InsertRun(store.Run{SubID: s.ID, Stage: s.Stage, Mode: model.RunTab, Agent: prev.Agent, Terminal: prev.Terminal, Session: prev.Session})
+		run, err := tx.InsertRun(store.Run{SubID: s.ID, Stage: s.Stage, Mode: model.RunTab, Agent: prev.Agent, Terminal: prev.Terminal, Session: prev.Session, ProjectDir: prev.ProjectDir})
 		if err != nil {
 			return err
 		}
@@ -189,7 +189,14 @@ func (a *App) startAgent(ctx context.Context, taskRef, suffix string, mode start
 		if st.Background {
 			mode = model.RunBackground
 		}
-		run, err = tx.InsertRun(store.Run{SubID: s.ID, Stage: s.Stage, Mode: mode, Agent: strings.Join(a.cfg.AgentFor(t.Profile, st), " ")})
+		var projectDir string
+		if st.InProjectDir() {
+			projectDir, err = stageProjectDir(tx, t)
+			if err != nil {
+				return err
+			}
+		}
+		run, err = tx.InsertRun(store.Run{SubID: s.ID, Stage: s.Stage, Mode: mode, ProjectDir: projectDir, Agent: strings.Join(a.cfg.AgentFor(t.Profile, st), " ")})
 		return err
 	})
 	if err != nil {
@@ -200,12 +207,14 @@ func (a *App) startAgent(ctx context.Context, taskRef, suffix string, mode start
 
 	branch := branchName(t, s)
 	folder := s.Worktree
-	if st.InTaskDir() {
+	if st.InProjectDir() {
+		folder = run.ProjectDir
+	} else if st.InTaskDir() {
 		if folder, err = a.taskDir(ctx, t.ID); err != nil {
 			return fail(err)
 		}
-	} else if st.InWorktree() && folder == "" {
-		if folder, err = a.git().Worktree(ctx, config.Expand(s.Repo), config.Expand(a.cfg.WorktreesDir), branch); err != nil {
+	} else if st.InWorktree() {
+		if folder, err = a.prepareWorktree(ctx, t, s, config.Expand(s.Repo), folder); err != nil {
 			return fail(err)
 		}
 	}
@@ -219,7 +228,7 @@ func (a *App) startAgent(ctx context.Context, taskRef, suffix string, mode start
 	// Claude keeps a worktree's trust under its main repository and does not inherit it from a parent
 	// directory: mark both, so a clone opened in Claude for the first time does not stop the agent.
 	repo := config.Expand(s.Repo)
-	if !st.Background && agents.IsClaude(a.cfg.AgentFor(t.Profile, st)) && (a.repoTrusted(ctx, s.Repo) || a.claudeTrusts(repo)) {
+	if !st.Background && !st.InProjectDir() && agents.IsClaude(a.cfg.AgentFor(t.Profile, st)) && (a.repoTrusted(ctx, s.Repo) || a.claudeTrusts(repo)) {
 		for _, d := range slices.Compact([]string{folder, repo}) {
 			if d == "" {
 				continue
@@ -257,6 +266,14 @@ func (a *App) startAgent(ctx context.Context, taskRef, suffix string, mode start
 		text := a.continueText(ctx, t, s, st, briefPath)
 		if mode == startAttach {
 			text = attachText(t, s, st, a.skillRef(t.Profile, a.cfg.SkillFor(t.Profile, st)), briefPath)
+		}
+		if st.InProjectDir() || st.InTaskDir() {
+			text += "\n" + i18n.T("Report this run with --run %d.", run.ID)
+		}
+		if t.Project != "" {
+			var guidance strings.Builder
+			a.writeProject(ctx, &guidance, t)
+			text += "\n" + guidance.String()
 		}
 		if err := a.Runtime.Exec.Send(ctx, prev.Terminal, text+said); err != nil {
 			return fail(err)
@@ -386,7 +403,10 @@ func (a *App) brief(ctx context.Context, t store.Task, s store.Subtask, st model
 	if dir, err := a.taskDir(ctx, t.ID); err == nil {
 		b.WriteString("- " + i18n.T("Task folder `%s` — for artifacts that must outlive the worktree: notes, exports, logs.", dir) + "\n")
 	}
-	if st.InTaskDir() {
+	a.writeProject(ctx, &b, t)
+	if st.InProjectDir() {
+		b.WriteString("- " + i18n.T("Work directly in the project folder %s. Change only the requested files.", folder) + "\n")
+	} else if st.InTaskDir() {
 		b.WriteString("- " + i18n.T("You work in the task folder, there is no repository at this stage.") + "\n")
 	} else if st.InWorktree() {
 		b.WriteString("- " + i18n.T("Working directory `%s`, branch `%s` — do not rename it: the board finds the PR by it.", folder, branch) + "\n")
@@ -406,7 +426,9 @@ func (a *App) brief(ctx context.Context, t store.Task, s store.Subtask, st model
 	}
 
 	how := i18n.T("From the working directory (outside it, with `--run %d`):", runID)
-	if st.InTaskDir() {
+	if st.InProjectDir() {
+		how = i18n.T("Use --run %d in the shared project folder.", runID)
+	} else if st.InTaskDir() {
 		how = i18n.T("With `--run %d`: the task folder is shared by all its subtasks.", runID)
 	}
 	fmt.Fprintf(&b, "\n## %s\n\n%s\n", i18n.T("How to report"), how)
@@ -505,12 +527,27 @@ func (a *App) repoTrusted(ctx context.Context, repo string) bool {
 // (back for rework); a one-off agent is always fresh. live means the tab is still open.
 func (a *App) previousTab(ctx context.Context, s store.Subtask, st model.Stage, runID int64, folder string) (store.Run, bool) {
 	// A session is resumed only from the folder it ran in; the task folder is the same for the whole task.
-	here := st.InTaskDir() || (s.Worktree != "" && s.Worktree == folder)
+	here := st.InProjectDir() || st.InTaskDir() || (s.Worktree != "" && s.Worktree == folder)
 	if st.Background || !here || (st.Continue == "" && a.oneOff(s.Route, st)) {
 		return store.Run{}, false
 	}
 	route := a.cfg.Routes[s.Route]
 	prev := a.lastTabRun(ctx, s.ID, runID, func(r store.Run) bool { return route.Session(r.Stage) == route.Session(st.Name) })
+	if st.InProjectDir() && prev.ID != 0 {
+		err := a.store.Read(ctx, func(tx *store.Tx) error {
+			t, err := tx.TaskByID(s.TaskID)
+			if err != nil {
+				return err
+			}
+			folder, err = stageProjectDir(tx, t)
+			return err
+		})
+		if err != nil || prev.ProjectDir != folder {
+			return store.Run{}, false
+		}
+	} else if prev.ProjectDir != "" {
+		return store.Run{}, false
+	}
 	return prev, prev.Terminal != "" && a.terminalLive(ctx, prev.Terminal)
 }
 

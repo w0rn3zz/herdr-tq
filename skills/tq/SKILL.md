@@ -19,14 +19,15 @@ person, agents or the watcher. Read the section for what you are doing:
 |---|---|
 | installing or configuring tq | `references/setup.md`; adapters — `references/adapters.md` |
 | managing projects, planning a task with the person, bringing tasks from the tracker | `references/plan.md` |
-| an agent on a stage — the brief from tq names the section | `references/<section>.md`: `dev`, `review`, `test`, `open-pr`, `push`, `ci`, `pr`, `research`, `observe` |
+| an agent on a stage — the brief from tq names the section | `references/<section>.md`: `documents`, `dev`, `review`, `test`, `open-pr`, `push`, `ci`, `pr`, `research`, `observe` |
 
 If the brief also names addon skills, load them too; where they disagree with this skill, the addon wins.
 
 ## Contract for an agent on a stage
 
-The stage brief is in the first message. Run commands from your worktree; in the task folder (a stage with
-`workdir = "task"`) add `--run N` from the brief.
+The stage brief is in the first message. Run commands from your worktree. In shared folders
+(`workdir = "task"` or `"project"`) use the latest `--run N` from the brief for reports, questions and PR links.
+Read the listed project guidance without modifying it. Open linked documents only when relevant.
 
 - `tq report success "outcome"` — the stage is done and the subtask moves on; `tq report fail "what blocks it"`.
 - `tq link pr <url>` — right after you open a PR.

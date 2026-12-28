@@ -57,6 +57,13 @@ func (a *App) addSubTx(tx *store.Tx, t store.Task, spec SubSpec) (store.Subtask,
 	if spec.Title == "" {
 		return store.Subtask{}, false, usage("subtask title required")
 	}
+	if spec.Route == "" && t.Project != "" {
+		route, err := tx.ProjectRoute(t.Project)
+		if err != nil {
+			return store.Subtask{}, false, err
+		}
+		spec.Route = route
+	}
 	if spec.Route == "" {
 		spec.Route = a.cfg.DefaultRoute
 	}

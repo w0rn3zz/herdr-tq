@@ -43,6 +43,10 @@ Read the whole config first.
     once the watcher moves the subtask, as after another agent's report; a move by the person starts nothing;
   - `push = true` on an agent stage — the agent merges into the default branch itself, no PR; tq
     records the pushed commit for release lookup (`references/push.md`). For people who work without PRs;
+  - `workdir = "project"` on a tab agent stage works in the original project folder. Use the
+    `documents` route for shared files. The task must have an active project with a directory.
+    It cannot push. Continue sessions only in the same folder. Use `--run N` from the latest brief.
+    Both `"repo"` and `"worktree"` select a Git worktree.
   - `workdir = "task"` on an agent stage — the agent works in the task folder, without a repository: for
     work without code (a report, a draft, an analysis). By default an agent works in a worktree of the
     subtask's repository. A route with a worktree agent, a push or a watch stage works with code, and tq

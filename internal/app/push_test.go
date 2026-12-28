@@ -113,7 +113,7 @@ type fakeGit struct {
 	pushed string // commit Pushed reports; empty — "not pushed"
 }
 
-func (f *fakeGit) Worktree(_ context.Context, _, _, branch string) (string, error) {
+func (f *fakeGit) WorktreeAt(_ context.Context, _, _, branch string) (string, error) {
 	path := filepath.Join(f.dir, branch)
 	return path, os.MkdirAll(path, 0o755)
 }

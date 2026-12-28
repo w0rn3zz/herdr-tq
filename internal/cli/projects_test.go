@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"go.asvdev.tech/herdr-tq/internal/app"
@@ -154,4 +155,127 @@ func TestProjectDiscoveryAndShortNames(t *testing.T) {
 		t.Fatalf("%+v %v", summary, err)
 	}
 	mustRun(t, "sub", "update", "1/code", "--repo", api)
+}
+
+func TestInitProjectWithoutGit(t *testing.T) {
+	setup(t)
+	root := filepath.Join(t.TempDir(), "Course")
+	mustRun(t, "project", "init", root, "--template", "university")
+	t.Chdir(root)
+	mustRun(t, "new", "Report")
+	if show(t, "L-1").Project != "course" {
+		t.Fatal("missing inferred project")
+	}
+	path := filepath.Join(root, ".tq", "rules.md")
+	if err := os.WriteFile(path, []byte("Keep me"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	mustRun(t, "project", "init")
+	mustRun(t, "project", "detach")
+	if body, err := os.ReadFile(path); err != nil || string(body) != "Keep me" {
+		t.Fatal(string(body), err)
+	}
+	if _, err := os.Stat(".git"); !os.IsNotExist(err) {
+		t.Fatal("unexpected repository")
+	}
+	if show(t, "L-1").Project != "course" {
+		t.Fatal("lost task history")
+	}
+}
+
+func TestInitProjectRootGitAndContext(t *testing.T) {
+	setup(t)
+	root := filepath.Join(t.TempDir(), "Demo")
+	mustRun(t, "project", "init", root, "--template", "fullstack")
+	t.Chdir(root)
+	if out, err := exec.Command("git", "status", "--porcelain").CombinedOutput(); err != nil || len(out) != 0 {
+		t.Fatal(string(out), err)
+	}
+	if err := os.WriteFile(".tq/rules.md", []byte(strings.Repeat("x\n", 51)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var files []app.ContextFile
+	if err := json.Unmarshal([]byte(mustRun(t, "project", "context", "--json")), &files); err != nil || len(files) != 2 || files[0].Warning != "" || files[1].Warning == "" {
+		t.Fatal(files, err)
+	}
+}
+
+func TestInitProjectTemplate(t *testing.T) {
+	cfg := setup(t)
+	template := filepath.Join(cfg, "templates", "demo")
+	if err := os.MkdirAll(filepath.Join(template, "files", "docs"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(template, "files", "docs", "intro.md"), []byte("intro"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	if err := os.Symlink(".", filepath.Join(root, "docs")); err != nil {
+		t.Fatal(err)
+	}
+	if _, code := run(t, "project", "init", root, "--template", "demo"); code == 0 {
+		t.Fatal("followed symlink")
+	}
+	if got := strings.TrimSpace(mustRun(t, "project", "list", "--json")); got != "[]" {
+		t.Fatal(got)
+	}
+	target := filepath.Join(t.TempDir(), "Demo")
+	mustRun(t, "project", "init", target, "--template", "demo")
+	if body, err := os.ReadFile(filepath.Join(target, "docs", "intro.md")); err != nil || string(body) != "intro" {
+		t.Fatal(err, string(body))
+	}
+}
+
+func TestInitRejectsDisposableWorktree(t *testing.T) {
+	setup(t)
+	root := filepath.Join(t.TempDir(), "Code")
+	mustRun(t, "project", "init", root, "--template", "fullstack")
+	linked := filepath.Join(t.TempDir(), "scratch")
+	for _, args := range [][]string{{"-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "init"}, {"worktree", "add", "-q", "-b", "test", linked}} {
+		if out, err := exec.Command("git", append([]string{"-C", root}, args...)...).CombinedOutput(); err != nil {
+			t.Fatal(err, string(out))
+		}
+	}
+	t.Chdir(linked)
+	if _, code := run(t, "project", "init"); code == 0 {
+		t.Fatal("bound a disposable folder")
+	}
+	if _, err := os.Stat(".tq"); !os.IsNotExist(err) {
+		t.Fatal("unexpected context in a worktree")
+	}
+	mustRun(t, "new", "Fix")
+	if got := show(t, "L-1").Project; got != "code" {
+		t.Fatal(got)
+	}
+}
+
+func TestTemplateDefaultsAndExplicitOverrides(t *testing.T) {
+	cfg := setup(t)
+	template := filepath.Join(cfg, "templates", "reports")
+	if err := os.MkdirAll(template, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(template, "template.toml"), []byte("profile = \"personal\"\nroute = \"notes\"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(t.TempDir(), "Reports")
+	mustRun(t, "project", "init", dir, "--template", "reports")
+	t.Chdir(dir)
+	mustRun(t, "project", "init")
+	mustRun(t, "new", "Report")
+	mustRun(t, "sub", "add", "L-1", "draft", "Draft")
+	if got := show(t, "L-1"); got.Profile != "personal" || got.Subtasks[0].Route != "notes" {
+		t.Fatal(got)
+	}
+	mustRun(t, "new", "Review", "--profile", "work")
+	mustRun(t, "sub", "add", "L-2", "draft", "Review", "--route", "approval")
+	if got := show(t, "L-2"); got.Profile != "work" || got.Subtasks[0].Route != "approval" {
+		t.Fatal(got)
+	}
+	mustRun(t, "project", "template", "save", "copies")
+	mustRun(t, "project", "init", filepath.Join(t.TempDir(), "Copy"), "--template", "copies")
+	mustRun(t, "new", "Another", "--project", "copy")
+	if got := show(t, "L-3"); got.Profile != "personal" {
+		t.Fatal(got)
+	}
 }

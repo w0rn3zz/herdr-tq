@@ -2,8 +2,11 @@ package app
 
 import (
 	"context"
+	"fmt"
+	"path/filepath"
 	"strings"
 
+	"go.asvdev.tech/herdr-tq/internal/agents"
 	"go.asvdev.tech/herdr-tq/internal/config"
 	"go.asvdev.tech/herdr-tq/internal/store"
 )
@@ -70,7 +73,7 @@ func (a *App) AddWorktree(ctx context.Context, taskRef, suffix, cwd, clone strin
 	}
 	for _, w := range ws {
 		if w.Repo == repo && dirExists(w.Path) {
-			return w.Path, nil
+			return a.git().WorktreeAt(ctx, repo, w.Path, s.Branch)
 		}
 	}
 	var t store.Task
@@ -83,7 +86,7 @@ func (a *App) AddWorktree(ctx context.Context, taskRef, suffix, cwd, clone strin
 	if s.Worktree == "" {
 		return "", usage("subtask %s has no main worktree yet: start its agent first", s.Suffix)
 	}
-	path, err := a.git().Worktree(ctx, repo, config.Expand(a.cfg.WorktreesDir), branchName(t, s))
+	path, err := a.prepareWorktree(ctx, t, s, repo, "")
 	if err != nil {
 		return "", err
 	}
@@ -93,4 +96,33 @@ func (a *App) AddWorktree(ctx context.Context, taskRef, suffix, cwd, clone strin
 		}
 		return tx.AddEvent(t.ID, &s.ID, a.Actor, "worktree.added", payload(map[string]any{"repo": repo, "path": path}))
 	})
+}
+
+// A stored path wins even if the task moved or the configured worktree root changed.
+func (a *App) prepareWorktree(ctx context.Context, t store.Task, s store.Subtask, repo, path string) (string, error) {
+	branch := branchName(t, s)
+	root := config.Expand(a.cfg.WorktreesDir)
+	if path == "" && t.Project == "" {
+		path = agents.LegacyPath(root, repo, branch)
+	}
+	if path == "" {
+		if !filepath.IsLocal(t.Project) || filepath.Base(t.Project) != t.Project || t.Project == "." {
+			return "", usage("unknown project %q", t.Project)
+		}
+		clone, err := filepath.EvalSymlinks(repo)
+		if err != nil {
+			return "", err
+		}
+		var id int64
+		err = a.store.Write(ctx, func(tx *store.Tx) error {
+			var e error
+			id, e = tx.CloneID(clone)
+			return e
+		})
+		if err != nil {
+			return "", err
+		}
+		path = filepath.Join(root, t.Project, fmt.Sprintf("%s-%d", filepath.Base(clone), id), fmt.Sprintf("sub-%d", s.ID))
+	}
+	return a.git().WorktreeAt(ctx, repo, path, branch)
 }

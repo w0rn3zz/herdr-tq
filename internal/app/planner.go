@@ -50,6 +50,7 @@ func (a *App) StartPlanner(ctx context.Context, taskRef string) (PlannerStarted,
 		b.WriteString(i18n.T("Answer in this language: %s.", lang) + "\n")
 	}
 	a.writeTicket(ctx, &b, t)
+	a.writeProject(ctx, &b, t)
 	if len(v.Subtasks) > 0 {
 		fmt.Fprintf(&b, "\n## %s\n\n", i18n.T("Already created"))
 		for _, s := range v.Subtasks {

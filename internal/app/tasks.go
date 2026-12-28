@@ -38,12 +38,6 @@ func (a *App) NewProjectTask(ctx context.Context, title, ticket, profile, projec
 	if title == "" {
 		title = ticket
 	}
-	if profile == "" {
-		profile = a.cfg.DefaultProfile
-	}
-	if _, ok := a.cfg.Profiles[profile]; !ok {
-		return Created{}, usage("no profile %q in the config", profile)
-	}
 	var out Created
 	err := a.store.Write(ctx, func(tx *store.Tx) error {
 		if project != "" {
@@ -52,6 +46,15 @@ func (a *App) NewProjectTask(ctx context.Context, title, ticket, profile, projec
 				return err
 			}
 			project = p.Key
+			if profile == "" {
+				profile = p.Profile
+			}
+		}
+		if profile == "" {
+			profile = a.cfg.DefaultProfile
+		}
+		if _, ok := a.cfg.Profiles[profile]; !ok {
+			return usage("no profile %q in the config", profile)
 		}
 		var existing store.Task
 		var err error

@@ -343,10 +343,12 @@ func TestRouteWorkdir(t *testing.T) {
 		}
 	}
 	for name, s := range map[string]Stage{
-		"unknown value": {Name: "Draft", Handler: HandlerAgent, Workdir: "home"},
-		"human stage":   {Name: "Draft", Handler: HandlerHuman, Workdir: WorkdirTask},
-		"push":          {Name: "Draft", Handler: HandlerAgent, Workdir: WorkdirTask, Push: true},
-		"other session": {Name: "Draft", Handler: HandlerAgent, Continue: "Dev"},
+		"unknown value":     {Name: "Draft", Handler: HandlerAgent, Workdir: "home"},
+		"push from project": {Name: "Draft", Handler: HandlerAgent, Workdir: WorkdirProject, Push: true},
+		"changed folder":    {Name: "Draft", Handler: HandlerAgent, Workdir: WorkdirProject, Continue: "Dev"},
+		"human stage":       {Name: "Draft", Handler: HandlerHuman, Workdir: WorkdirTask},
+		"push":              {Name: "Draft", Handler: HandlerAgent, Workdir: WorkdirTask, Push: true},
+		"other session":     {Name: "Draft", Handler: HandlerAgent, Continue: "Dev"},
 	} {
 		r := Route{{Name: "Dev", Handler: HandlerAgent, Workdir: WorkdirTask}, s, {Name: "Done", Handler: HandlerTerminal}}
 		if err := r.Validate("x"); err == nil {

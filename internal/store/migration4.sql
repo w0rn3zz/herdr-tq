@@ -1,0 +1,7 @@
+ALTER TABLE runs ADD COLUMN project_dir TEXT NOT NULL DEFAULT '';
+CREATE TABLE clone_ids (
+    id INTEGER PRIMARY KEY,
+    path TEXT NOT NULL UNIQUE
+);
+ALTER TABLE projects ADD COLUMN default_profile TEXT NOT NULL DEFAULT '';
+ALTER TABLE projects ADD COLUMN default_route TEXT NOT NULL DEFAULT '';

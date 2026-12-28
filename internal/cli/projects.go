@@ -66,6 +66,9 @@ func (r *runner) project(ctx context.Context, cmd command, args []string, all, n
 		if err != nil {
 			return err
 		}
+		if err := checkProjectRoot(ctx, resolved); err != nil {
+			return err
+		}
 		path = &resolved
 	}
 	var ps []store.Project

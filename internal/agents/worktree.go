@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"go.asvdev.tech/herdr-tq/internal/i18n"
@@ -13,25 +14,57 @@ import (
 // Worktree prepares <dir>/<repo>/<branch> from a fresh default branch. An existing one is left as is:
 // the agent may have left work there.
 func Worktree(ctx context.Context, repo, dir, branch string) (string, error) {
+	return GitCLI{}.WorktreeAt(ctx, repo, LegacyPath(dir, repo, branch), branch)
+}
+
+func LegacyPath(dir, repo, branch string) string {
+	return filepath.Join(dir, filepath.Base(repo), strings.ReplaceAll(branch, "/", "-"))
+}
+
+func (GitCLI) WorktreeAt(ctx context.Context, repo, path, branch string) (string, error) {
 	repo = strings.TrimRight(repo, "/")
 	if _, err := os.Stat(filepath.Join(repo, ".git")); err != nil {
 		return "", i18n.Errorf("%s is not a git repository", repo)
 	}
-	path := filepath.Join(dir, filepath.Base(repo), strings.ReplaceAll(branch, "/", "-"))
-	if _, err := os.Stat(path); err == nil {
-		// The path uses the dir name, so two repositories with the same name collide.
+
+	if _, err := os.Lstat(path); err == nil {
 		common, err := xexec.Git(ctx, path, "rev-parse", "--path-format=absolute", "--git-common-dir")
-		if err == nil && !samePath(common, filepath.Join(repo, ".git")) {
+		if err != nil {
+			return "", err
+		}
+		if !samePath(common, filepath.Join(repo, ".git")) {
 			return "", i18n.Errorf("%s is taken by a worktree of another repository: %s", path, filepath.Dir(common))
 		}
+		top, err := xexec.Git(ctx, path, "rev-parse", "--show-toplevel")
+		if err != nil {
+			return "", err
+		}
+		current, err := xexec.Git(ctx, path, "branch", "--show-current")
+		if err != nil {
+			return "", err
+		}
+		if !samePath(top, path) || current != branch || samePath(repo, path) {
+			return "", i18n.Errorf("expected a worktree on branch %s at %s", branch, path)
+		}
 		return path, nil
-	}
-	base, err := xexec.Git(ctx, repo, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")
-	if err != nil {
-		base = "origin/master"
-	}
-	if _, err := xexec.Git(ctx, repo, "fetch", "--quiet", "origin", strings.TrimPrefix(base, "origin/")); err != nil {
+	} else if !os.IsNotExist(err) {
 		return "", err
+	}
+	remotes, err := xexec.Git(ctx, repo, "remote")
+	if err != nil {
+		return "", err
+	}
+	base := "HEAD"
+	if slices.Contains(strings.Split(remotes, "\n"), "origin") {
+		base, err = xexec.Git(ctx, repo, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")
+		if err != nil {
+			base = "origin/master"
+		}
+		if _, err = xexec.Git(ctx, repo, "fetch", "--quiet", "origin", strings.TrimPrefix(base, "origin/")); err != nil {
+			return "", err
+		}
+	} else if _, err = xexec.Git(ctx, repo, "rev-parse", "--verify", "HEAD"); err != nil {
+		return "", i18n.Errorf("create the first commit in %s before starting a worktree", repo)
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return "", err
@@ -120,7 +153,7 @@ func cmpErr(err, fallback error) error {
 
 // Git — git operations on the subtask's clone and worktrees; the app depends on this, not on the git binary.
 type Git interface {
-	Worktree(ctx context.Context, repo, dir, branch string) (string, error)
+	WorktreeAt(ctx context.Context, repo, path, branch string) (string, error)
 	Unsaved(ctx context.Context, path string) (string, error)
 	RemoveWorktree(ctx context.Context, repo, path string) error
 	Pushed(ctx context.Context, path, sha string) (repo, commit, branch string, err error)
@@ -129,9 +162,6 @@ type Git interface {
 // GitCLI is Git through the git binary.
 type GitCLI struct{}
 
-func (GitCLI) Worktree(ctx context.Context, repo, dir, branch string) (string, error) {
-	return Worktree(ctx, repo, dir, branch)
-}
 func (GitCLI) Unsaved(ctx context.Context, path string) (string, error) { return Unsaved(ctx, path) }
 func (GitCLI) RemoveWorktree(ctx context.Context, repo, path string) error {
 	return RemoveWorktree(ctx, repo, path)

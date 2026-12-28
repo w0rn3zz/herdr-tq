@@ -28,27 +28,20 @@ test("project and status filters compose in both views without hiding orphaned t
   }
 });
 
-test("task creation prevents double submission", () => {
+test("N leaves the board alone and P still opens the project filter", () => {
   const b = new Board();
-  b.draft = { project: "" };
-  b.newTitle = { value: () => " Test task " };
+  b.board = {};
+  b.handle = { is_focused: () => true };
   const calls = [];
-  b.act = (_, args) => calls.push([...args]);
-  b.createTask();
-  assert.equal(calls.length, 0);
-  b.draft.project = "beta";
-  b.createTask();
-  b.createTask();
-  assert.deepEqual(calls, [["new", "--project", "beta", "--", "Test task"]]);
+  b.openPicker = (_, mode) => calls.push(mode);
+  b.onKey({keystroke: "n"}, {});
+  b.onKey({keystroke: "p"}, {});
+  assert.deepEqual(calls, ["filter"]);
 });
 
-test("All defaults to unassigned even if the CLI runs in a linked repository", () => {
+test("No project shows only loose tasks", () => {
   const b = new Board();
   b.board = { projects: [{ key: "one" }], tasks: [{ key: "a" }, { key: "b", project: "one" }] };
-  b.newTitle = { set_value() {}, focus() {}, value: () => "Loose" };
-  b.openDraft({ notify() {} });
-  b.act = (_, args) => assert.deepEqual([...args], ["new", "--no-project", "--", "Loose"]);
-  b.createTask();
   b.project = "*";
   assert.equal(b.projectTasks().length, 1);
   assert.equal(b.projectTasks()[0].key, "a");
@@ -66,7 +59,7 @@ test("the project editor saves a folder with the name and supports clearing it",
   b.projectFolder = { value: () => "" };
   b.saveProject();
   assert.deepEqual(calls, [
-    ["new", "--path", "/src/demo", "--", "Demo"],
+    ["init", "--name", "Demo", "--", "/src/demo"],
     ["rename", "demo", "--clear", "--", "Demo"],
   ]);
 });

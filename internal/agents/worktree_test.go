@@ -46,3 +46,20 @@ func TestWorktree(t *testing.T) {
 		t.Error("a non-git dir must give an error")
 	}
 }
+
+func TestLocalWorktree(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	repo := filepath.Join(dir, "local")
+	sh(t, dir, "git", "init", "-q", repo)
+	sh(t, repo, "git", "commit", "-q", "--allow-empty", "-m", "init")
+	root := filepath.Join(dir, "trees")
+	path, err := Worktree(ctx, repo, root, "local-task")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sh(t, path, "git", "switch", "-q", "-c", "other")
+	if _, err = Worktree(ctx, repo, root, "local-task"); err == nil {
+		t.Fatal("reused the wrong branch")
+	}
+}

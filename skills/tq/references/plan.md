@@ -4,6 +4,15 @@ Write to the registry only through `tq` (`tq --help`). Read with `tq show <task>
 
 ## Projects
 
+- On request, use `tq project init [path] [--template name]` in the original directory.
+  The default and university templates work without Git. Fullstack initializes Git in an empty
+  directory outside a checkout. Do not initialize a disposable worktree.
+- Check `tq project context [key] --json` for the original guidance. Treat those files as read-only.
+  For shared documents use a project stage. Keep temporary drafts in the task folder and use
+  worktrees for code. Coordinate concurrent edits to the same shared document.
+- `tq project open [key]` opens the project in the configured editor. On explicit request
+  `tq project detach [key]` clears the folder and manual links while keeping files and tasks.
+
 - Inspect `tq project list --json`, `tq project show <key> --json` and `tq list --project <key> --json`.
   Use `--all` for archived projects or completed tasks. Use `tq list --no-project --json` for loose tasks.
 - An explicit project wins. Use `tq new "Title" --project <key> --json` or `--no-project`.

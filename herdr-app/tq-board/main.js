@@ -24,7 +24,6 @@ const RU = {
   "Restore": "Восстановить",
   "Choose a project": "Выберите проект",
   "All projects": "Все проекты",
-  "New task": "Новая задача",
   "Create": "Создать",
   "Could not open {0}": "Не удалось открыть {0}",
   "The subtask starts only after: {0}": "Подзадача начнётся только после: {0}",
@@ -157,6 +156,8 @@ const RU = {
   "Next: {0}": "Дальше: {0}",
   "Code": "Код",
   "Open in {0}": "Открыть в {0}",
+  "Set up context": "Создать контекст",
+  "Edit context": "Изменить контекст",
   "Open in IDE": "Открыть в IDE",
   "custom text": "свой текст",
   "not set": "не задано",
@@ -326,7 +327,6 @@ export default class Board extends View {
     this.uiText = null;
     this.filter = null;
     this.project = "";
-    this.draft = null;
     this.query = ""; // lowercased search text
     this.searching = false; // the search field has the keyboard
     this.sel = p.selected ? { key: p.selected, suffix: p.suffix } : null;
@@ -358,8 +358,6 @@ export default class Board extends View {
     this.projectFolder.on("change", (_e, cx) => cx.notify());
     this.repoPath = InputState.new({ placeholder: tr("Repository path") });
     this.repoPath.on("submit", (_e, cx) => this.linkRepo(cx));
-    this.newTitle = InputState.new({ placeholder: tr("Title") });
-    this.newTitle.on("submit", (_e, cx) => this.createTask(cx));
     this.reason = InputState.new({ placeholder: tr("Why") });
     this.reason.on("submit", (_e, cx) => this.confirmModal(cx));
     this.obsEdit = TextareaState.new({ rows: 3, placeholder: tr("What to check: metrics, logs, observation window") });
@@ -516,8 +514,7 @@ export default class Board extends View {
   }
 
   onKey(e, cx) {
-    if (!this.demo && this.board && !this.modal && !this.startAsk && !this.draft && !this.picker && this.handle.is_focused()) {
-      if (e.keystroke === "n") return this.openDraft(cx);
+    if (!this.demo && this.board && !this.modal && !this.startAsk && !this.picker && this.handle.is_focused()) {
       if (e.keystroke === "p" || e.keystroke === "/") return this.openPicker(cx, "filter");
     }
     if (e.key === "escape") this.escape(cx);
@@ -533,7 +530,6 @@ export default class Board extends View {
   // Bound in the board's key context, like ⌘1, so that it wins over the overlay dialog closing on Esc.
   escape(cx) {
     if (this.picker) this.closePicker(cx);
-    else if (this.draft) this.closeDraft(cx);
     else if (this.startAsk) this.startAsk = null;
     else if (this.modal) this.closeModal();
     else if (this.searching) this.clearSearch();
@@ -769,7 +765,7 @@ export default class Board extends View {
       .key_context("TqBoard")
       .on_action("tq_board::show_tasks", (_e, cx) => this.showView(cx, "tasks"))
       .on_action("tq_board::show_subtasks", (_e, cx) => this.showView(cx, "lanes"))
-      .on_action("tq_board::search", () => { if (!this.modal && !this.draft && !this.picker && !this.startAsk) this.search.focus(); })
+      .on_action("tq_board::search", () => { if (!this.modal && !this.picker && !this.startAsk) this.search.focus(); })
       .on_action("tq_board::escape", (_e, cx) => this.escape(cx))
       .on_key_down((e, cx) => this.onKey(e, cx))
       .on_mouse_down("left", () => { if (!this.modal) this.handle.focus(); })
@@ -794,7 +790,6 @@ export default class Board extends View {
     if (this.drag && this.pos) root.child(this.ghost(t));
     if (this.modal) root.child(this.modalView(t));
     if (this.picker) root.child(this.projectPicker(t));
-    else if (this.draft) root.child(this.newTaskDialog(t));
     if (this.startAsk) root.child(this.startAskView(t));
     return root;
   }
@@ -841,8 +836,7 @@ export default class Board extends View {
   closePicker(cx) {
     if (this.picker?.sent) return;
     this.picker = null;
-    if (this.draft) this.newTitle.focus();
-    else this.handle.focus();
+    this.handle.focus();
     cx.notify();
   }
 
@@ -858,12 +852,9 @@ export default class Board extends View {
         if (this.currentProject() && this.currentProject() !== key) this.select(cx, null);
       });
     }
-    if (picker.mode === "draft") this.draft.project = key;
-    else {
-      this.project = key;
-      this.select(cx, null);
-      this.saveUi(cx);
-    }
+    this.project = key;
+    this.select(cx, null);
+    this.saveUi(cx);
     this.closePicker(cx);
   }
 
@@ -908,7 +899,7 @@ export default class Board extends View {
     return this.act(cx, ["project", ...args], "", (r, cx) => {
       picker.sent = false;
       if (r.code !== 0) return;
-      if (args[0] === "new") return this.pickProject(cx, r.body.key);
+      if (args[0] === "new" || args[0] === "init") return this.pickProject(cx, r.body.key);
       if (args[0] === "archive" && this.project === r.body.key) {
         this.project = "";
         this.saveUi(cx);
@@ -925,6 +916,7 @@ export default class Board extends View {
     const name = this.projectTitle.value().trim();
     const key = this.picker?.edit?.key;
     const folder = this.projectFolder.value().trim();
+    if (!key && folder && name) return this.changeProject(cx, ["init", "--name", name, "--", folder]);
     const args = key ? ["rename", key] : ["new"];
     if (folder !== (this.picker.edit.path ?? "")) args.push(...(folder ? ["--path", folder] : ["--clear"]));
     if (name) return this.changeProject(cx, [...args, "--", name]);
@@ -952,6 +944,12 @@ export default class Board extends View {
         rows.push(div().text_size(12).text_color(t.muted).child(this.picker.count < 0
           ? tr("Could not read the folder") : tr("Repositories found: {0}", this.picker.count)));
       }
+      if (p.path && this.projectFolder.value() === p.path) {
+        rows.push(h_flex().gap(6).flex_wrap()
+          .child(this.button(t, "open-project", tr("Open in IDE"), "", (cx) => this.act(cx, ["project", "open", p.key], "")))
+          .child(this.button(t, "init-context", tr("Set up context"), "", (cx) => this.changeProject(cx, ["init", "--name", p.name, "--", p.path])))
+          .child(this.button(t, "edit-context", tr("Edit context"), "", (cx) => this.act(cx, ["project", "context", p.key, "--edit"], ""))));
+      }
       rows.push(h_flex().gap(10).children(["#60A5FA", "#34D399", "#FBBF24", "#F87171", "#A78BFA", "#F472B6"].map((color) =>
         div().id("color-" + color).size(20).rounded(10).bg(color).cursor_pointer().border_2()
           .border_color(p.color === color ? t.foreground : t.popover)
@@ -973,7 +971,7 @@ export default class Board extends View {
   projectPicker(t) {
     const { mode, task, edit, archived } = this.picker;
     if (edit) return this.projectEditor(t);
-    const active = mode === "draft" ? this.draft.project : task ? task.project || "*" : this.currentProject();
+    const active = task ? task.project || "*" : this.currentProject();
     const query = this.findProject.value().trim().toLowerCase();
     const items = archived ? [] : [...(mode === "filter" ? [{ key: "" }] : []), { key: "*" }];
     items.push(...this.projects().filter((p) => Boolean(p.archived) === Boolean(archived)));
@@ -1005,50 +1003,6 @@ export default class Board extends View {
     ]);
   }
 
-  openDraft(cx) {
-    this.draft = { project: this.currentProject() || "*" };
-    this.newTitle.set_value("");
-    this.newTitle.focus();
-    cx.notify();
-  }
-
-  closeDraft(cx) {
-    if (this.draft?.sent) return;
-    this.draft = null;
-    this.handle.focus();
-    cx.notify();
-  }
-
-  createTask(cx) {
-    const draft = this.draft;
-    const title = this.newTitle.value().trim();
-    if (!title || !draft?.project || draft.sent) return;
-    draft.sent = true;
-    return this.act(cx, ["new", ...(draft.project === "*" ? ["--no-project"] : ["--project", draft.project]), "--", title], "", (r, cx) => {
-      draft.sent = false;
-      if (r.code !== 0) return;
-      this.draft = null;
-      this.handle.focus();
-      if (this.currentProject()) this.project = draft.project;
-      this.filter = null;
-      this.view = "tasks";
-      this.saveUi(cx);
-      this.select(cx, r.body?.task ? { key: r.body.task.key } : null);
-    });
-  }
-
-  newTaskDialog(t) {
-    const close = (cx) => this.closeDraft(cx);
-    return this.dialog(t, "new-task-dialog", 460, close, [
-      div().text_size(16).font_semibold().child(tr("New task")),
-      this.projectButton(t, "draft-project", this.draft.project, (cx) => this.openPicker(cx, "draft")),
-      this.input(t, this.newTitle),
-      h_flex().gap(8).child(div().flex_1())
-        .child(this.button(t, "draft-cancel", tr("Cancel"), "", close))
-        .child(this.button(t, "draft-create", tr("Create"), "primary", (cx) => this.createTask(cx))),
-    ]);
-  }
-
   header(t) {
     const tabs = [["tasks", tr("Tasks")], ["lanes", tr("Subtasks")]];
     const counts = { needs_me: 0, closable: 0, stale: 0, paused: 0 };
@@ -1060,8 +1014,7 @@ export default class Board extends View {
     return h_flex().px(16).h(48).flex_none().gap(12).items_center().border_b(1).border_color(t.border).bg(t.chrome)
       .child(div().text_size(15).font_semibold().child("tq"))
       .when(Boolean(this.board) && !this.demo, (el) => el
-        .child(this.projectButton(t, "projects", this.currentProject(), (cx) => this.openPicker(cx, "filter")))
-        .child(this.button(t, "new-task", "+", "primary", (cx) => this.openDraft(cx)).tooltip(tr("New task") + " (N)")))
+        .child(this.projectButton(t, "projects", this.currentProject(), (cx) => this.openPicker(cx, "filter"))))
       .child(h_flex().p(2).gap(2).rounded(8).bg(t.surface).border_1().border_color(t.border).children(tabs.map(([id, label]) =>
         div().id(`view-${id}`).px(10).h(24).flex().items_center().rounded(6).cursor_pointer()
           .bg(this.view === id ? t.selected : t.surface).text_color(this.view === id ? t.foreground : t.muted)

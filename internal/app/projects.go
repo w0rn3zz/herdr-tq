@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -52,11 +53,53 @@ func (a *App) ChangeProject(ctx context.Context, op, key, value string) (store.P
 
 // Apply name and folder changes in the same transaction.
 func (a *App) EditProject(ctx context.Context, op, key, value string, path *string) (store.Project, error) {
+	return a.editProject(ctx, op, key, value, path, nil)
+}
+
+// Publish the binding only once the project files have been created.
+func (a *App) InitProject(ctx context.Context, name, dir string, defaults *store.ProjectDefaults, prepare func() error) (store.Project, error) {
+	if defaults != nil {
+		if _, ok := a.cfg.Profiles[defaults.Profile]; defaults.Profile != "" && !ok {
+			return store.Project{}, usage("no profile %q in the config", defaults.Profile)
+		}
+		if _, ok := a.cfg.Routes[defaults.Route]; defaults.Route != "" && !ok {
+			return store.Project{}, usage("no route %q in the config", defaults.Route)
+		}
+	}
+	return a.editProject(ctx, "init", "", name, &dir, func(p *store.Project) error {
+		if defaults != nil {
+			p.ProjectDefaults = *defaults
+		}
+		return prepare()
+	})
+}
+
+func (a *App) editProject(ctx context.Context, op, key, value string, path *string, prepare func(*store.Project) error) (store.Project, error) {
 	var p store.Project
 	err := a.store.Write(ctx, func(tx *store.Tx) error {
 		ps, err := tx.Projects()
 		if err != nil {
 			return err
+		}
+		if op == "init" {
+			op = "new"
+			for _, item := range ps {
+				if item.Path == *path {
+					if value != "" && item.Name != value {
+						return usage("folder already belongs to project %q", item.Key)
+					}
+					key, op = item.Key, "path"
+					break
+				}
+			}
+			if value == "" {
+				value = filepath.Base(*path)
+			}
+			if op == "new" {
+				if existing, e := ProjectByKey(ps, value); e == nil && existing.Path == "" {
+					key, op = existing.Key, "path"
+				}
+			}
 		}
 		if op != "new" {
 			p, err = ProjectByKey(ps, key)
@@ -75,6 +118,13 @@ func (a *App) EditProject(ctx context.Context, op, key, value string, path *stri
 			p.Path = *path
 		}
 		switch op {
+		case "detach":
+			for _, repo := range p.Repos {
+				if err := tx.LinkRepo(p.Key, repo, false); err != nil {
+					return err
+				}
+			}
+			p.Path, p.Repos = "", []string{}
 		case "path":
 		case "new", "rename":
 			name := strings.TrimSpace(value)
@@ -122,6 +172,14 @@ func (a *App) EditProject(ctx context.Context, op, key, value string, path *stri
 			return tx.LinkRepo(p.Key, value, op == "add")
 		default:
 			return usage("unknown project action %q", op)
+		}
+		if prepare != nil {
+			if p.Archived {
+				return usage("project %q is archived", p.Key)
+			}
+			if err := prepare(&p); err != nil {
+				return err
+			}
 		}
 		return tx.SaveProject(p)
 	})

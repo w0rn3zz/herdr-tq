@@ -221,27 +221,28 @@ func (t *Tx) PromoteChecklist(id, subID int64) error {
 }
 
 type Run struct {
-	ID        int64
-	SubID     int64
-	Stage     string
-	Mode      model.RunMode
-	Agent     string
-	Terminal  string
-	Status    model.RunStatus
-	Outcome   model.Outcome
-	Summary   string
-	StartedAt time.Time
-	EndedAt   *time.Time
-	Session   string
+	ID         int64
+	SubID      int64
+	Stage      string
+	Mode       model.RunMode
+	Agent      string
+	Terminal   string
+	Status     model.RunStatus
+	Outcome    model.Outcome
+	Summary    string
+	StartedAt  time.Time
+	EndedAt    *time.Time
+	Session    string
+	ProjectDir string
 }
 
-const runCols = `id, sub_id, stage, mode, agent, terminal, status, outcome, summary, started_at, session, ended_at`
+const runCols = `id, sub_id, stage, mode, agent, terminal, status, outcome, summary, started_at, session, ended_at, project_dir`
 
 func scanRun(row interface{ Scan(...any) error }) (Run, error) {
 	var r Run
 	var started string
 	var ended sql.NullString
-	err := row.Scan(&r.ID, &r.SubID, &r.Stage, &r.Mode, &r.Agent, &r.Terminal, &r.Status, &r.Outcome, &r.Summary, &started, &r.Session, &ended)
+	err := row.Scan(&r.ID, &r.SubID, &r.Stage, &r.Mode, &r.Agent, &r.Terminal, &r.Status, &r.Outcome, &r.Summary, &started, &r.Session, &ended, &r.ProjectDir)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, ErrNotFound
 	}
@@ -250,8 +251,8 @@ func scanRun(row interface{ Scan(...any) error }) (Run, error) {
 }
 
 func (t *Tx) InsertRun(r Run) (Run, error) {
-	res, err := t.exec(`INSERT INTO runs (sub_id, stage, mode, agent, terminal, status, started_at, session) VALUES (?, ?, ?, ?, ?, 'running', ?, ?)`,
-		r.SubID, r.Stage, r.Mode, r.Agent, r.Terminal, fmtTime(t.now), r.Session)
+	res, err := t.exec(`INSERT INTO runs (sub_id, stage, mode, agent, terminal, status, started_at, session, project_dir) VALUES (?, ?, ?, ?, ?, 'running', ?, ?, ?)`,
+		r.SubID, r.Stage, r.Mode, r.Agent, r.Terminal, fmtTime(t.now), r.Session, r.ProjectDir)
 	if err != nil {
 		return r, err
 	}

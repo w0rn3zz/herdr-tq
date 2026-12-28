@@ -36,10 +36,10 @@ const (
 // signalRe: a signal name goes into adapter answers and the command line as is.
 var signalRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]*$`)
 
-// Workdir of an agent stage: a worktree of the subtask's repository (the default) or the task folder.
 const (
-	WorkdirRepo = "repo"
-	WorkdirTask = "task"
+	WorkdirRepo    = "repo"
+	WorkdirTask    = "task"
+	WorkdirProject = "project"
 )
 
 // StartAfterReleaseDeployed: the stage agent starts once the release is deployed.
@@ -107,8 +107,9 @@ func (s Stage) Observes() bool { return s.Background || s.StartAfter != "" }
 // InTaskDir: the agent works in the task folder, not in a worktree.
 func (s Stage) InTaskDir() bool { return s.Workdir == WorkdirTask }
 
-// InWorktree: the agent works in a worktree of the subtask's repository — in a tab, not in the task folder.
-func (s Stage) InWorktree() bool { return !s.Background && !s.InTaskDir() }
+func (s Stage) InProjectDir() bool { return s.Workdir == WorkdirProject }
+
+func (s Stage) InWorktree() bool { return !s.Background && !s.InTaskDir() && !s.InProjectDir() }
 
 // NeedsRepo: the route works with code — an agent in a worktree, a push, or a watcher waiting for a PR,
 // a release or an image; its subtasks cannot be without a repository.
@@ -215,10 +216,12 @@ func (r Route) Validate(name string) error {
 			return i18n.Errorf("route %s: continue and on_changes are allowed only on an agent stage (%s)", name, s.Name)
 		}
 		switch {
-		case s.Workdir != "" && s.Workdir != WorkdirRepo && s.Workdir != WorkdirTask:
-			return i18n.Errorf("route %s: stage %s has workdir = %q — only %q or %q", name, s.Name, s.Workdir, WorkdirRepo, WorkdirTask)
+		case s.Workdir != "" && s.Workdir != WorkdirRepo && s.Workdir != WorkdirTask && !s.InProjectDir() && s.Workdir != "worktree":
+			return i18n.Errorf("route %s: stage %s has workdir = %q — expected repo, worktree, task or project", name, s.Name, s.Workdir)
 		case s.Workdir != "" && (s.Handler != HandlerAgent || s.Background):
 			return i18n.Errorf("route %s: workdir is allowed only on an agent stage in a tab (%s)", name, s.Name)
+		case s.InProjectDir() && s.Push:
+			return i18n.Errorf("route %s: stage %s cannot push from the project folder", name, s.Name)
 		case s.InTaskDir() && s.Push:
 			return i18n.Errorf("route %s: stage %s pushes code, so it cannot work in the task folder", name, s.Name)
 		}
@@ -239,7 +242,7 @@ func (r Route) Validate(name string) error {
 			}
 		}
 		// The agent session lives in its folder: it cannot be resumed from another one.
-		if c, _ := r.Stage(s.Continue); s.Continue != "" && c.InTaskDir() != s.InTaskDir() {
+		if c, _ := r.Stage(s.Continue); s.Continue != "" && (c.InTaskDir() != s.InTaskDir() || c.InProjectDir() != s.InProjectDir()) {
 			return i18n.Errorf("route %s: stage %s continues %s, which works in another folder (workdir)", name, s.Name, s.Continue)
 		}
 	}

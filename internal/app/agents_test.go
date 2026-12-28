@@ -1187,3 +1187,57 @@ func TestRemindRepo(t *testing.T) {
 		t.Fatalf("the repository is set, the request is closed: %+v", reqs)
 	}
 }
+
+func TestProjectStageAndPlanner(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	route := h.a.cfg.Routes["notes"]
+	route[1].Workdir = "project"
+	if err := route.Validate("notes"); err != nil {
+		t.Fatal(err)
+	}
+	dir := must(filepath.EvalSymlinks(t.TempDir()))(t)
+	file := filepath.Join(dir, "AGENTS.md")
+	if err := os.WriteFile(file, []byte("Private instructions"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	p := must(h.a.EditProject(h.ctx, "new", "", "Notes", &dir))(t)
+	s := h.sub("PROJ-85", SubSpec{Route: "notes"})
+	must(h.a.MoveProject(h.ctx, s.key, p.Key))(t)
+	must(h.a.StartPlanner(h.ctx, s.key))(t)
+	if text := h.fx.started[0].Task; !strings.Contains(text, file) || strings.Contains(text, "Private instructions") {
+		t.Fatal(text)
+	}
+	s.move("Draft")
+	run := s.start()
+	_, spec := h.started()
+	if spec.Folder != dir || run.Worktree != "" || len(s.view().Worktrees) != 0 || !strings.Contains(spec.Task, file) || !strings.Contains(spec.Task, fmt.Sprintf("--run %d", run.Run)) {
+		t.Fatal(spec)
+	}
+	s.move("Accept", "review")
+	s.move("Draft", "revise")
+	resumed := s.attach()
+	if messages := h.sent(run.Terminal); len(messages) == 0 || !strings.Contains(messages[len(messages)-1], fmt.Sprintf("--run %d", resumed.Run)) {
+		t.Fatal(messages)
+	}
+	s.move("Accept", "review")
+	s.move("Draft", "revise")
+	other := must(filepath.EvalSymlinks(t.TempDir()))(t)
+	must(h.a.EditProject(h.ctx, "path", p.Key, "", &other))(t)
+	if tab := s.card().SessionTab; tab != "" {
+		t.Fatal("session belongs to the old folder", tab)
+	}
+}
+
+func TestProjectWorktreesWithMatchingCloneNames(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	p := must(h.a.ChangeProject(h.ctx, "new", "", "Product"))(t)
+	s := h.inDev("PROJ-86", SubSpec{Route: "image"})
+	must(h.a.MoveProject(h.ctx, s.key, p.Key))(t)
+	first := s.start().Worktree
+	second := must(h.a.AddWorktree(h.ctx, s.key, s.suffix, "", gitRepoNamed(t, "backend")))(t)
+	if first == second || !strings.HasPrefix(first, filepath.Join(h.a.cfg.WorktreesDir, "product")+"/") {
+		t.Fatal(first, second)
+	}
+}

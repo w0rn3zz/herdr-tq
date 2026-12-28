@@ -61,6 +61,12 @@ agent = "claude"
 #   {stage = "Review",  handler = "watch", until = "prs_merged", wake = "Dev"},
 #   {stage = "Release", handler = "watch", until = "release_started", wake = "Dev"},
 [routes]
+documents = [
+  {stage = "Todo", handler = "human"},
+  {stage = "Draft", handler = "agent", skill = "tq/documents", workdir = "project"},
+  {stage = "Review", handler = "human", title = "Review the document"},
+  {stage = "Done", handler = "terminal"},
+]
 feature = [
   {stage = "Todo",        handler = "human"},
   {stage = "Research",    handler = "agent", skill = "tq/research", optional = true},
