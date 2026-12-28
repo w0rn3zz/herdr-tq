@@ -1241,3 +1241,51 @@ func TestProjectWorktreesWithMatchingCloneNames(t *testing.T) {
 		t.Fatal(first, second)
 	}
 }
+
+func TestProjectInstructionBriefs(t *testing.T) {
+	for _, legacy := range []bool{false, true} {
+		for _, instructions := range []bool{false, true} {
+			t.Run(fmt.Sprintf("legacy=%t/instructions=%t", legacy, instructions), func(t *testing.T) {
+				t.Parallel()
+				h := newHarness(t)
+				work := h.a.cfg.Profiles["work"]
+				work.SkillAddons = map[string][]string{"tq/plan": {"plan-addon"}, "tq/dev": {"dev-addon"}}
+				h.a.cfg.Profiles["work"] = work
+				dir := must(filepath.EvalSymlinks(t.TempDir()))(t)
+				p := must(h.a.EditProject(h.ctx, "new", "", "Example", &dir))(t)
+				if legacy {
+					if err := os.MkdirAll(filepath.Join(dir, ".tq", "skills"), 0755); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(filepath.Join(dir, ".tq", "rules.md"), []byte("private"), 0600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				names := []string{"AGENTS.md", "CLAUDE.md"}
+				if instructions {
+					for _, name := range names {
+						if err := os.WriteFile(filepath.Join(dir, name), []byte("private instructions"), 0600); err != nil {
+							t.Fatal(err)
+						}
+					}
+				}
+				s := h.inDev("PROJ-87", SubSpec{})
+				must(h.a.MoveProject(h.ctx, s.key, p.Key))(t)
+				must(h.a.StartPlanner(h.ctx, s.key))(t)
+				_, planner := h.started()
+				s.start()
+				_, dev := h.started()
+				for addon, brief := range map[string]string{"plan-addon": planner.Task, "dev-addon": dev.Task} {
+					if !strings.Contains(brief, addon) || strings.Contains(brief, ".tq/") || strings.Contains(brief, "private instructions") {
+						t.Fatal(brief)
+					}
+					for _, name := range names {
+						if strings.Contains(brief, filepath.Join(dir, name)) != instructions {
+							t.Fatal(brief)
+						}
+					}
+				}
+			})
+		}
+	}
+}

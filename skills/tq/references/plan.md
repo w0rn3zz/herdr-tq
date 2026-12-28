@@ -19,7 +19,11 @@ Write to the registry only through `tq` (`tq --help`). Read with `tq show <task>
 - On request, use `tq project init [path] [--template name]` in the original directory.
   The default and university templates work without Git. Fullstack initializes Git in an empty
   directory outside a checkout. Do not initialize a disposable worktree.
-- Check `tq project context [key] --json` for the original guidance. Treat those files as read-only.
+- Check `tq project context [key] --json` for root `AGENTS.md` and `CLAUDE.md` paths.
+  Read them without editing and follow links as needed. An empty list is fine.
+  Use the profile for settings, skills and integrations. Ignore legacy `.tq/` files.
+  Custom templates use `template.toml` and `files/`. Move old template rules into
+  `files/AGENTS.md` or `files/CLAUDE.md` and skills into the profile.
   For shared documents use a project stage. Keep temporary drafts in the task folder and use
   worktrees for code. Coordinate concurrent edits to the same shared document.
 - `tq project open [key]` opens the project in the configured editor. On explicit request

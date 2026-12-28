@@ -57,16 +57,14 @@ tq list --project example-app
 tq list --no-project
 ```
 
-Use `tq project init` in the original folder. It creates missing folders and guidance files,
-preserving existing files. A linked Git worktree cannot be the project root. The default and
+Choose the original folder on the board or use `tq project init`. The command creates the folder
+if needed and preserves existing files. A linked Git worktree cannot be the project root. The default and
 `university` templates require no repository. `fullstack` initializes Git only in an empty folder
 outside a checkout. Make the first commit before using worktrees. Without an origin, a new branch
 starts at local HEAD. No remote, credentials or application dependencies are provisioned.
 
-The board initializes guidance when you create a project with a folder. For an existing binding,
-choose **Set up context**. **Edit context** and `tq project context --edit` open the first guidance
-file in the configured IDE. Use `tq project new "Example App" --path ~/src/example` to register a
-folder without writing files. `tq project detach [key]` removes the folder binding and manual
+Use `tq project new "Example App" --path ~/src/example` to register an existing folder.
+`tq project detach [key]` removes the folder binding and manual
 clone links. Files, tasks and the project record remain. Repeat init with the same name to reconnect.
 
 ### Task labels
@@ -105,18 +103,26 @@ In JSON, each task in `show`, `list` and `board` has a `tags` array of objects w
 `id`, `name` and `color`. The top-level `board.tags` includes unused labels too.
 The existing `labels` field holds status information.
 
-### Shared guidance and templates
+### Project instructions and templates
 
-Keep a short index of documentation in `.tq/CONTEXT.md` and common rules in `.tq/rules.md`.
-The CLI and briefs warn above 100 and 50 lines respectively. They never truncate the files.
-Planners and stage agents receive paths to these files and existing root `AGENTS.md` and
-`CLAUDE.md`. The request to keep guidance read-only is an agent instruction. No extra filesystem
-permissions or trust grants are made. Git roots get a local `/.tq/` exclusion in `.git/info/exclude`.
+Planners and stage agents receive paths to existing regular files named `AGENTS.md` and
+`CLAUDE.md` in the original project root. They read the instructions without changing them
+and follow links as needed. **Open instructions** on the board and `tq project context --edit`
+open the first available file in that order. Both files are optional. With neither file,
+`tq project context --json` returns `[]` and the editor stays closed.
+
+Existing projects stay connected. tq ignores the old `.tq` folder and leaves its files and
+Git exclusions untouched. Manually copy any unique rules and useful links from
+`.tq/CONTEXT.md` and `.tq/rules.md` into the root instructions. Install any skills you still
+need from `.tq/skills/` as regular agent skills and list them in the profile's `skill_addons`.
+Keep agent settings and integrations in the profile.
 
 Put a custom template beside config.toml under `templates/<name>/`. Run
-`tq project init <folder> --template <name>`. The template may contain `CONTEXT.md`, `rules.md`,
-`skills/` (installed under `.tq/`) and `files/` (copied relative to the project root). Use regular
-files without secrets. An optional `template.toml` selects existing defaults, for example
+`tq project init <folder> --template <name>`. tq copies missing files from `files/` relative
+to the project root. Use regular files without secrets. No path may contain a `.tq` component.
+For older templates, move the contents of top-level `CONTEXT.md` and `rules.md` into
+`files/AGENTS.md` or `files/CLAUDE.md` and migrate `skills/` to the profile before use.
+An optional `template.toml` selects existing defaults, for example
 `profile = "personal"` and `route = "documents"` on separate lines. Explicit flags win.
 The university template selects documents when configured. Plain init preserves existing defaults.
 Run `tq project template save <name>` in a project to save only those two settings to a new

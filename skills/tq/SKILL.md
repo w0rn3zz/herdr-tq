@@ -27,7 +27,8 @@ If the brief also names addon skills, load them too; where they disagree with th
 
 The stage brief is in the first message. Run commands from your worktree. In shared folders
 (`workdir = "task"` or `"project"`) use the latest `--run N` from the brief for reports, questions and PR links.
-Read the listed project guidance without modifying it. Open linked documents only when relevant.
+Read the listed root `AGENTS.md` and `CLAUDE.md` without modifying them. Open linked documents
+only when relevant. Continue if neither file exists. Ignore legacy `.tq/`, including its skills.
 
 - `tq report success "outcome"` — the stage is done and the subtask moves on; `tq report fail "what blocks it"`.
 - `tq link pr <url>` — right after you open a PR.

@@ -166,7 +166,10 @@ func TestInitProjectWithoutGit(t *testing.T) {
 	if show(t, "L-1").Project != "course" {
 		t.Fatal("missing inferred project")
 	}
-	path := filepath.Join(root, ".tq", "rules.md")
+	if _, err := os.Stat(".tq"); !os.IsNotExist(err) {
+		t.Fatal("unexpected .tq")
+	}
+	path := filepath.Join(root, "AGENTS.md")
 	if err := os.WriteFile(path, []byte("Keep me"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -191,12 +194,93 @@ func TestInitProjectRootGitAndContext(t *testing.T) {
 	if out, err := exec.Command("git", "status", "--porcelain").CombinedOutput(); err != nil || len(out) != 0 {
 		t.Fatal(string(out), err)
 	}
-	if err := os.WriteFile(".tq/rules.md", []byte(strings.Repeat("x\n", 51)), 0600); err != nil {
-		t.Fatal(err)
+	if _, err := os.Stat(".tq"); !os.IsNotExist(err) {
+		t.Fatal("unexpected .tq")
 	}
-	var files []app.ContextFile
-	if err := json.Unmarshal([]byte(mustRun(t, "project", "context", "--json")), &files); err != nil || len(files) != 2 || files[0].Warning != "" || files[1].Warning == "" {
-		t.Fatal(files, err)
+	if body, err := os.ReadFile(".git/info/exclude"); err != nil || strings.Contains(string(body), ".tq") {
+		t.Fatal(string(body), err)
+	}
+}
+
+func TestProjectInstructions(t *testing.T) {
+	for _, kind := range []string{"new", "existing"} {
+		t.Run(kind, func(t *testing.T) {
+			setup(t)
+			root := filepath.Join(t.TempDir(), "Demo")
+			if err := exec.Command("git", "init", "-q", root).Run(); err != nil {
+				t.Fatal(err)
+			}
+			t.Chdir(root)
+			original := map[string]string{".git/info/exclude": "local\n"}
+			if kind == "existing" {
+				mustRun(t, "project", "new", "Demo", "--path", root)
+				if err := os.MkdirAll(".tq/skills", 0755); err != nil {
+					t.Fatal(err)
+				}
+				original[".git/info/exclude"] += "/.tq/\n"
+				original[".tq/CONTEXT.md"] = "old index"
+				original[".tq/rules.md"] = "old rules"
+				original[".tq/skills/example"] = "old skill"
+			}
+			for path, body := range original {
+				if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if kind == "new" {
+				mustRun(t, "project", "init", "--name", "Demo", "--", root)
+			}
+			if got := strings.TrimSpace(mustRun(t, "project", "context", "--json")); got != "[]" {
+				t.Fatal(got)
+			}
+			if out, code := run(t, "project", "context", "demo", "--edit"); code == 0 || !strings.Contains(out, "AGENTS.md or CLAUDE.md") {
+				t.Fatal(out)
+			}
+			for _, name := range []string{"CLAUDE.md", "AGENTS.md"} {
+				original[name] = "private"
+				if err := os.WriteFile(name, []byte(original[name]), 0600); err != nil {
+					t.Fatal(err)
+				}
+				var files []app.ContextFile
+				out := mustRun(t, "project", "context", "--json")
+				if err := json.Unmarshal([]byte(out), &files); err != nil || len(files) == 0 || filepath.Base(files[0].Path) != name || filepath.Base(files[len(files)-1].Path) != "CLAUDE.md" {
+					t.Fatal(out, err)
+				}
+			}
+			mustRun(t, "project", "init")
+			for path, want := range original {
+				if got, err := os.ReadFile(path); err != nil || string(got) != want {
+					t.Fatal(path, string(got), err)
+				}
+			}
+			if kind == "new" {
+				if _, err := os.Stat(".tq"); !os.IsNotExist(err) {
+					t.Fatal("unexpected .tq")
+				}
+			}
+		})
+	}
+}
+
+func TestRejectLegacyTemplate(t *testing.T) {
+	for _, path := range []string{"CONTEXT.md", "rules.md", "skills/example", "files/.tq/rules.md", "files/sub/.TQ/example"} {
+		t.Run(path, func(t *testing.T) {
+			file := filepath.Join(setup(t), "templates", "old", path)
+			if err := os.MkdirAll(filepath.Dir(file), 0755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(file, []byte("legacy"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			target := filepath.Join(t.TempDir(), "Demo")
+			out, code := run(t, "project", "init", target, "--template", "old")
+			if code == 0 || (!strings.HasPrefix(path, "files/") && !strings.Contains(out, "skills to the profile")) {
+				t.Fatal(out)
+			}
+			if _, err := os.Stat(target); !os.IsNotExist(err) {
+				t.Fatal("created target before validating template")
+			}
+		})
 	}
 }
 
@@ -221,6 +305,9 @@ func TestInitProjectTemplate(t *testing.T) {
 	}
 	target := filepath.Join(t.TempDir(), "Demo")
 	mustRun(t, "project", "init", target, "--template", "demo")
+	if _, err := os.Stat(filepath.Join(target, ".tq")); !os.IsNotExist(err) {
+		t.Fatal("unexpected .tq")
+	}
 	if body, err := os.ReadFile(filepath.Join(target, "docs", "intro.md")); err != nil || string(body) != "intro" {
 		t.Fatal(err, string(body))
 	}
