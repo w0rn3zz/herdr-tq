@@ -6,6 +6,17 @@ import { exec, pickFolder, home, props, theme, settings, notify, watchFolder, wi
 
 // Russian UI texts keyed by the English source string; {0}, {1}… are positional arguments of tr().
 const RU = {
+  "Labels": "Метки",
+  "Labels for {0}": "Метки задачи {0}",
+  "Filter by all selected labels": "Фильтр по всем выбранным меткам",
+  "Find a label": "Найти метку",
+  "Label name": "Название метки",
+  "New label": "Новая метка",
+  "+ New label": "+ Создать метку",
+  "Edit label": "Изменить метку",
+  "Delete “{0}” from all tasks?": "Удалить метку «{0}» из справочника и всех задач?",
+  "Delete": "Удалить",
+  "Reset": "Сбросить",
   "No project": "Без проекта",
   "New project": "Новый проект",
   "+ New project": "+ Создать проект",
@@ -200,6 +211,7 @@ const TASK_COLUMNS = [
   { status: "done", title: "Done" },
 ];
 const HANDLER = { human: "you", agent: "agent", watch: "watcher", terminal: "" };
+const SWATCHES = ["#60A5FA", "#34D399", "#FBBF24", "#F87171", "#A78BFA", "#F472B6"];
 const PANEL_W = 360;
 const LANE_W = 200;
 const COLLAPSED_W = 28;
@@ -328,6 +340,7 @@ export default class Board extends View {
     this.uiText = null;
     this.filter = null;
     this.project = "";
+    this.tagFilter = new Set();
     this.query = ""; // lowercased search text
     this.searching = false; // the search field has the keyboard
     this.sel = p.selected ? { key: p.selected, suffix: p.suffix } : null;
@@ -350,6 +363,10 @@ export default class Board extends View {
   // gpui takes a placeholder only at creation, so inputs are rebuilt when the language changes. The old ones are
   // not released: Herdr app draws one more frame with them, and a released state fails that render.
   makeInputs() {
+    this.findTag = InputState.new({ placeholder: tr("Find a label"), value: this.findTag?.value() ?? "" });
+    this.findTag.on("change", (_e, cx) => cx.notify());
+    this.tagName = InputState.new({ placeholder: tr("Label name"), value: this.tagName?.value() ?? "" });
+    this.tagName.on("submit", (_e, cx) => this.saveTag(cx));
     this.findProject = InputState.new({ placeholder: tr("Find a project") });
     this.findProject.on("change", (_e, cx) => cx.notify());
     this.projectTitle = InputState.new({ placeholder: tr("Project name") });
@@ -430,6 +447,14 @@ export default class Board extends View {
       const r = await this.tq(["board", "--all"]);
       if (r.code !== 0 || !r.body) throw new Error(r.body?.error?.message || r.stderr || tr("tq board: exit code {0}", r.code));
       this.board = r.body;
+      for (const id of this.tagFilter) {
+        if (!this.board.tags?.some((tag) => tag.id === id)) this.tagFilter.delete(id);
+      }
+      const picker = this.picker;
+      if (picker?.mode === "tags" && !picker.sent && picker.edit?.id &&
+          !this.board.tags?.some((tag) => tag.id === picker.edit.id && tag.name === picker.edit.name)) {
+        this.editTag(cx, null);
+      }
       this.loadDescription(cx);
       const was = lang;
       lang = this.board.language === "ru" ? "ru" : "en";
@@ -531,7 +556,8 @@ export default class Board extends View {
   // Esc closes in order: warning dialog, move confirmation, search being typed, panel, the search, then the board.
   // Bound in the board's key context, like ⌘1, so that it wins over the overlay dialog closing on Esc.
   escape(cx) {
-    if (this.picker) this.closePicker(cx);
+    if (this.picker?.mode === "tags" && this.picker.edit) this.backFromTag(cx);
+    else if (this.picker) this.closePicker(cx);
     else if (this.startAsk) this.startAsk = null;
     else if (this.modal) this.closeModal();
     else if (this.searching) this.clearSearch();
@@ -809,7 +835,7 @@ export default class Board extends View {
     }
     if (this.drag && this.pos) root.child(this.ghost(t));
     if (this.modal) root.child(this.modalView(t));
-    if (this.picker) root.child(this.projectPicker(t));
+    if (this.picker) root.child(this.picker.mode === "tags" ? this.tagPicker(t) : this.projectPicker(t));
     if (this.startAsk) root.child(this.startAskView(t));
     return root;
   }
@@ -831,7 +857,146 @@ export default class Board extends View {
   projectTasks() {
     const tasks = this.board?.tasks ?? [];
     const key = this.currentProject();
-    return key ? tasks.filter((task) => (task.project || "*") === key) : tasks;
+    const ids = [...(this.tagFilter ?? [])];
+    if (!key && !ids.length) return tasks;
+    return tasks.filter((task) => (!key || (task.project || "*") === key)
+      && ids.every((id) => task.tags?.some((tag) => tag.id === id)));
+  }
+
+  tagPills(t, task, scope) {
+    return h_flex().flex_wrap().gap(4).children(task.tags.map(({ id, name, color }) =>
+      h_flex().id(`${scope}-tag-${task.key}-${id}`).max_w(168).items_center().gap(4).px(6).py(2).rounded(8)
+        .bg(tint(color, 0.16)).border_1().border_color(this.tagFilter.has(id) ? color : tint(color, 0.35))
+        .cursor_pointer().tooltip(name).hover((s) => s.border_color(color))
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .on_click((_e, cx) => { cx.stop_propagation(); this.tagFilter.add(id); cx.notify(); })
+        .child(this.dot(color)).child(div().min_w(0).truncate().text_size(11).child(name))));
+  }
+
+  openTags(cx, key) {
+    this.picker = { mode: "tags", key };
+    this.findTag.set_value("");
+    this.findTag.focus();
+    cx.notify();
+  }
+
+  editTag(cx, tag) {
+    if (this.picker.sent) return;
+    this.picker.edit = tag;
+    this.picker.color = tag?.color ?? "#3478FF";
+    this.picker.deleting = false;
+    this.tagName.set_value(tag?.name ?? "");
+    if (tag) this.tagName.focus();
+    else this.findTag.focus();
+    cx.notify();
+  }
+
+  backFromTag(cx) {
+    if (this.picker.sent) return;
+    if (!this.picker.deleting) return this.editTag(cx, null);
+    this.picker.deleting = false;
+    this.tagName.focus();
+    cx.notify();
+  }
+
+  saveTag(cx) {
+    const { edit, color, deleting } = this.picker ?? {};
+    const name = this.tagName.value().trim();
+    if (!edit || !name || deleting) return;
+    if (!edit.id) return this.changeTags(cx, [["new", "--color", color, "--", name]]);
+    const commands = [];
+    if (name !== edit.name) commands.push(["rename", "--", edit.name, "--", name]);
+    if (color !== edit.color) commands.push(["color", "--", name, color]);
+    return this.changeTags(cx, commands);
+  }
+
+  changeTags(cx, commands) {
+    const picker = this.picker;
+    if (picker.sent) return;
+    picker.sent = true;
+    return this.later(cx, async (cx) => {
+      try {
+        for (const args of commands) {
+          const r = await this.tq(["label", ...args, "--json"]);
+          if (r.code !== 0) {
+            notify({ title: "tq", body: r.body?.error?.message || r.stderr, level: "error" });
+            return;
+          }
+          if (args[0] === "rename") picker.edit = r.body;
+        }
+        picker.edit = null;
+        this.findTag.focus();
+      } finally {
+        await this.refresh(cx);
+        picker.sent = false;
+        cx.notify();
+      }
+    });
+  }
+
+  tagEditor(t) {
+    const { edit, deleting, color } = this.picker;
+    const back = (cx) => this.backFromTag(cx);
+    if (deleting) return this.dialog(t, "delete-tag", 400, back, [
+      div().font_semibold().child(tr("Delete “{0}” from all tasks?", edit.name)),
+      h_flex().gap(8).justify_end()
+        .child(this.button(t, "cancel-delete", tr("Cancel"), "", back))
+        .child(this.button(t, "confirm-delete", tr("Delete"), "danger", (cx) => this.changeTags(cx, [["delete", "--", edit.name]]))),
+    ]);
+    const colors = [...new Set([...SWATCHES, "#3478FF", edit.color].filter(Boolean))];
+    return this.dialog(t, "tag-editor", 400, back, [
+      div().font_semibold().child(edit.id ? tr("Edit label") : tr("New label")),
+      this.input(t, this.tagName),
+      h_flex().gap(10).children(colors.map((value) =>
+        div().id("tag-color-" + value).size(22).rounded(11).bg(value).cursor_pointer().border_2()
+          .border_color(color === value ? t.foreground : t.popover)
+          .on_click((_e, cx) => { this.picker.color = value; cx.notify(); }))),
+      h_flex().gap(8)
+        .when(Boolean(edit.id), (el) => el.child(this.button(t, "delete-tag-button", tr("Delete"), "danger", (cx) => {
+          this.picker.deleting = true;
+          cx.notify();
+        })))
+        .child(div().flex_1()).child(this.button(t, "tag-cancel", tr("Cancel"), "", back))
+        .child(this.button(t, "tag-save", edit.id ? tr("Save") : tr("Create"), "primary", (cx) => this.saveTag(cx))),
+    ]);
+  }
+
+  tagPicker(t) {
+    const { key, edit } = this.picker;
+    if (edit) return this.tagEditor(t);
+    const selected = key ? new Set(this.task(key)?.tags?.map((tag) => tag.id)) : this.tagFilter;
+    const query = this.findTag.value().trim().toLowerCase();
+    const visible = (this.board.tags ?? []).filter((tag) => tag.name.toLowerCase().includes(query));
+    const close = (cx) => this.closePicker(cx);
+    const rows = visible.map((tag) => {
+      const on = selected.has(tag.id);
+      return h_flex().gap(6).items_center()
+        .child(h_flex().id("tag-option-" + tag.id).flex_1().min_w(0).gap(8).px(8).h(30).rounded(6).items_center()
+          .bg(on ? t.selected : t.surface).cursor_pointer().hover((s) => s.bg(t.hover))
+          .on_click((_e, cx) => {
+            if (key) return this.changeTags(cx, [[on ? "remove" : "add", key, "--", tag.name]]);
+            if (on) selected.delete(tag.id);
+            else selected.add(tag.id);
+            cx.notify();
+          })
+          .child(this.dot(tag.color)).child(div().flex_1().truncate().child(tag.name))
+          .when(on, (el) => el.child("✓")))
+        .child(this.button(t, "edit-tag-" + tag.id, "…", "", (cx) => this.editTag(cx, tag)));
+    });
+    if (!rows.length) rows.push(div().text_color(t.muted).child(tr("Nothing found")));
+    return this.dialog(t, "tag-picker", 420, close, [
+      div().font_semibold().child(key ? tr("Labels for {0}", key) : tr("Filter by all selected labels")),
+      this.input(t, this.findTag),
+      v_flex().id("tag-options").max_h(260).overflow_y_scrollbar().gap(4).children(rows),
+      h_flex().gap(8)
+        .child(this.button(t, "new-tag", tr("+ New label"), "", (cx) => this.editTag(cx, {})))
+        .child(div().flex_1())
+        .when(!key && selected.size > 0, (el) => el.child(this.button(t, "reset-tags", tr("Reset"), "", (cx) => {
+          selected.clear();
+          cx.notify();
+        })))
+        .child(this.button(t, "close-tags", tr("Close"), "", close)),
+    ]);
   }
 
   projectBadge(t, key) {
@@ -970,7 +1135,7 @@ export default class Board extends View {
           .child(this.button(t, "init-context", tr("Set up context"), "", (cx) => this.changeProject(cx, ["init", "--name", p.name, "--", p.path])))
           .child(this.button(t, "edit-context", tr("Edit context"), "", (cx) => this.act(cx, ["project", "context", p.key, "--edit"], ""))));
       }
-      rows.push(h_flex().gap(10).children(["#60A5FA", "#34D399", "#FBBF24", "#F87171", "#A78BFA", "#F472B6"].map((color) =>
+      rows.push(h_flex().gap(10).children(SWATCHES.map((color) =>
         div().id("color-" + color).size(20).rounded(10).bg(color).cursor_pointer().border_2()
           .border_color(p.color === color ? t.foreground : t.popover)
           .on_click((_e, cx) => this.changeProject(cx, ["color", p.key, color])))));
@@ -1063,6 +1228,8 @@ export default class Board extends View {
       .child(div().id("search-field").w(220).flex_none()
         .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.search.focus(); })
         .child(this.input(t, this.search).h(28)))
+      .when(Boolean(this.board), (el) => el.child(this.button(t, "filter-tags", tr("Labels") + " · " + this.tagFilter.size,
+        this.tagFilter.size ? "primary" : "", (cx) => this.openTags(cx))))
       .when(this.board?.update && !this.demo, (el) => el.child(this.updateButton(t)))
       .child(this.watchStatus(t))
       .when(this.demo, (el) => el.child(div().px(8).h(20).flex().items_center().rounded(4).bg(tint(t.unknown, 0.2)).text_color(t.unknown).text_size(11).child(tr("DEMO DATA"))));
@@ -1200,6 +1367,7 @@ export default class Board extends View {
         .child(div().flex_1())
         .children(this.labelPills(t, task)))
       .child(div().text_size(13).font_semibold().child(this.mark(t, task.title)));
+    if (task.tags?.length) card.child(this.tagPills(t, task, "card"));
     if (subs.length) {
       card.child(v_flex().gap(4).children(subs.map((s) => h_flex().gap(6).items_start().text_size(12).text_color(t.muted)
         .child(this.chip(t, this.mark(t, s.suffix)))
@@ -1280,6 +1448,7 @@ export default class Board extends View {
           .child(div().text_size(11).text_color(t.muted).font_semibold().child(this.mark(t, task.key)))
           .children(this.labelPills(t, task)))
         .child(div().font_semibold().child(this.mark(t, task.title)))
+        .when(Boolean(task.tags?.length), (el) => el.child(this.tagPills(t, task, "lane")))
         .child(this.progress(t, task.labels, 90)));
       for (const c of cols) {
         const zone = { kind: "sub", key: task.key, stage: c };
@@ -1460,6 +1629,9 @@ export default class Board extends View {
       .when(Boolean(task.ticket_status), (el) => el.child(this.pill(tr("Ticket: {0}", task.ticket_status), t.muted)))
       .when(Boolean(task.ticket_url), (el) => el.child(this.button(t, "ticket", tr("{0} ↗", task.ticket), "", () => openUrl(task.ticket_url))))
       .children(this.labelPills(t, task)));
+    panel.child(h_flex().gap(6).items_center().flex_wrap()
+      .child(this.button(t, "task-tags", tr("Labels") + " ▾", "", (cx) => this.openTags(cx, task.key)))
+      .when(Boolean(task.tags?.length), (el) => el.child(this.tagPills(t, task, "panel"))));
     if (this.description) {
       panel.child(this.section(t, tr("Description")));
       panel.child(TextView.markdown("description-" + task.key, this.description).selectable(true).text_size(12).text_color(t.foreground));

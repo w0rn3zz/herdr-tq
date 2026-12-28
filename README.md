@@ -89,6 +89,13 @@ tq label color enhancement '#9933BB'
 tq label delete enhancement
 ```
 
+On the board, open **Labels** beside search to find and select labels. Click a label
+on a parent card to add it to the filter. Both views match the parent task, including
+when you search for a subtask. **Reset** clears only the label filter.
+
+Open **Labels** in task details to add or remove individual labels. In either menu,
+use **+ New label** to create a label or **…** to rename, recolor or delete it.
+
 Repeat `--label` to require every selected label. Omit it to include unlabeled tasks.
 You can combine labels with `--project` or `--no-project`. Colors use `#RRGGBB` and
 default to `#3478FF`. Renaming or recoloring a label updates it everywhere. Deleting
