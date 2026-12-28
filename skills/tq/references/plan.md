@@ -2,6 +2,18 @@
 
 Write to the registry only through `tq` (`tq --help`). Read with `tq show <task> --json`, `tq list --json`.
 
+## Task labels
+
+- Check `tq label list --json` for the shared catalog. Use exact, case-sensitive names.
+  Create a missing label with `tq label new epic:spaces --color '#3478FF'`.
+- Use `tq label add L-1 epic:spaces` or `tq label remove L-1 epic:spaces` on a parent task.
+  Labels work without a project and survive project moves. Subtasks have no labels of their own.
+- Use `tq list --label epic:spaces --label feature --json` to require both labels.
+  Add `--project <key>` or `--no-project` as needed. Omit all label flags to include unlabeled tasks.
+  Read task labels from `tags` (id, name, color). The `labels` field describes status.
+- `tq label rename <name> <new-name>` and `tq label color <name> '#3478FF'` apply globally.
+  `tq label delete <name>` removes the label from the catalog and every task.
+
 ## Projects
 
 - On request, use `tq project init [path] [--template name]` in the original directory.

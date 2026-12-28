@@ -69,6 +69,35 @@ file in the configured IDE. Use `tq project new "Example App" --path ~/src/examp
 folder without writing files. `tq project detach [key]` removes the folder binding and manual
 clone links. Files, tasks and the project record remain. Repeat init with the same name to reconnect.
 
+### Task labels
+
+Labels belong to parent tasks and follow them between projects. All projects and tasks
+without a project share one catalog. Names are unique and case-sensitive. A colon is
+an ordinary character, so you can use names like `epic:spaces` to group related work.
+
+```sh
+tq label new epic:spaces --color '#3478FF'
+tq label new feature --color '#348855'
+tq label list
+tq label add L-1 epic:spaces
+tq label add L-1 feature
+tq list --label epic:spaces
+tq list --project example-app --label epic:spaces --label feature
+tq label remove L-1 feature
+tq label rename feature enhancement
+tq label color enhancement '#9933BB'
+tq label delete enhancement
+```
+
+Repeat `--label` to require every selected label. Omit it to include unlabeled tasks.
+You can combine labels with `--project` or `--no-project`. Colors use `#RRGGBB` and
+default to `#3478FF`. Renaming or recoloring a label updates it everywhere. Deleting
+it removes it from every task.
+
+In JSON, each task in `show`, `list` and `board` has a `tags` array of objects with
+`id`, `name` and `color`. The top-level `board.tags` includes unused labels too.
+The existing `labels` field holds status information.
+
 ### Shared guidance and templates
 
 Keep a short index of documentation in `.tq/CONTEXT.md` and common rules in `.tq/rules.md`.

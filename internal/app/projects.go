@@ -14,6 +14,7 @@ import (
 	"go.asvdev.tech/herdr-tq/internal/store"
 )
 
+var hexColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 var separators = regexp.MustCompile(`[^\pL\pN_-]+`)
 
 func ProjectByKey(projects []store.Project, key string) (store.Project, error) {
@@ -143,7 +144,7 @@ func (a *App) editProject(ctx context.Context, op, key, value string, path *stri
 			}
 			p.Name = name
 		case "color":
-			if ok, _ := regexp.MatchString(`^#[0-9a-fA-F]{6}$`, value); !ok {
+			if !hexColor.MatchString(value) {
 				return usage("expected a color like #3478FF")
 			}
 			p.Color = value

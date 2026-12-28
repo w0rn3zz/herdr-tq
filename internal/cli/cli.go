@@ -285,6 +285,8 @@ func (r *runner) dispatch(ctx context.Context, args []string) error {
 	}
 	c := newCmd(name)
 	var (
+		labels          multi
+		color           = c.fs.String("color", "#3478FF", "")
 		ticket          = c.fs.String("ticket", "", "")
 		projectTemplate = c.fs.String("template", "", "")
 		projectName     = c.fs.String("name", "", "")
@@ -321,6 +323,7 @@ func (r *runner) dispatch(ctx context.Context, args []string) error {
 		after           multi
 		drop            multi
 	)
+	c.fs.Var(&labels, "label", "")
 	c.fs.Var(&skip, "skip", "")
 	c.fs.Var(&after, "after", "")
 	c.fs.Var(&drop, "drop-after", "")
@@ -346,6 +349,9 @@ func (r *runner) dispatch(ctx context.Context, args []string) error {
 		return usageErr("usage: %s", cmd.usage())
 	}
 
+	if strings.HasPrefix(name, "label ") {
+		return r.label(ctx, cmd, pos, *color)
+	}
 	if strings.HasPrefix(name, "project ") {
 		switch name {
 		case "project template":
@@ -414,6 +420,16 @@ func (r *runner) dispatch(ctx context.Context, args []string) error {
 				*project = p.Key
 			}
 			b.Tasks = slices.DeleteFunc(b.Tasks, func(t app.TaskView) bool { return t.Project != *project })
+		}
+		for _, label := range labels {
+			b.Tasks = slices.DeleteFunc(b.Tasks, func(t app.TaskView) bool {
+				for _, tag := range t.Tags {
+					if tag.Name == label {
+						return false
+					}
+				}
+				return true
+			})
 		}
 		if name == "board" || r.json {
 			if name == "list" {

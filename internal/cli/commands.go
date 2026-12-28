@@ -51,9 +51,17 @@ var commands = []command{
 	{group: "Projects", name: "project repo", args: "add|remove <project> <path>", min: 3},
 	{group: "Projects", name: "project move", args: "<task> [<project>]", flags: []string{"no-project"}, min: 1},
 
+	{group: "Labels", name: "label new", args: "<name>", min: 1, flags: []string{"color HEX"}},
+	{group: "Labels", name: "label list"},
+	{group: "Labels", name: "label rename", args: "<name> <new-name>", min: 2},
+	{group: "Labels", name: "label color", args: "<name> <hex>", min: 2},
+	{group: "Labels", name: "label delete", args: "<name>", min: 1, help: "delete the label from all tasks and the catalog"},
+	{group: "Labels", name: "label add", args: "<task> <name>", min: 2},
+	{group: "Labels", name: "label remove", args: "<task> <name>", min: 2},
+
 	{group: groupTasks, name: "new", args: "<title>", flags: []string{"ticket KEY", "profile P", "project P", "no-project"}},
 	{group: groupTasks, name: "import", args: "<KEY>...", min: 1, flags: []string{"profile P", "project P", "no-project"}},
-	{group: groupTasks, name: "list", flags: []string{"all", "project P", "no-project"}},
+	{group: groupTasks, name: "list", flags: []string{"all", "project P", "no-project", "label NAME"}, help: "repeat --label to require all selected labels"},
 	{group: groupTasks, name: "show", args: "<task>", min: 1},
 	{group: groupTasks, name: "board", flags: []string{"all"}, help: "everything for the board as one JSON"},
 	{group: groupTasks, name: "start", args: "<task>", min: 1},
@@ -116,7 +124,7 @@ var commands = []command{
 }
 
 // groups are the two-word commands: "sub add", "check done", "link pr".
-var groups = []string{"project", "sub", "check", "link", "worktree", "dir", "adapter"}
+var groups = []string{"project", "label", "sub", "check", "link", "worktree", "dir", "adapter"}
 
 // names are how the command is typed: "check done|undo" is "check done" and "check undo".
 func (c command) names() []string {

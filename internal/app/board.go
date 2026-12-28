@@ -50,6 +50,10 @@ func (a *App) Board(ctx context.Context, includeDone bool) (BoardView, error) {
 			return err
 		}
 		out.Projects = projects
+		out.Tags, err = tx.Tags()
+		if err != nil {
+			return err
+		}
 		tasks, err := tx.Tasks(includeDone)
 		if err != nil {
 			return err
