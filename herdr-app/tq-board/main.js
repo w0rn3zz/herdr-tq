@@ -935,7 +935,7 @@ export default class Board extends View {
     const name = this.projectTitle.value().trim();
     const key = this.picker?.edit?.key;
     const folder = this.projectFolder.value().trim();
-    if (!key && folder && name) return this.changeProject(cx, ["init", "--name", name, "--", folder]);
+    if (!key && folder) return this.changeProject(cx, ["init", ...(name ? ["--name", name] : []), "--", folder]);
     const args = key ? ["rename", key] : ["new"];
     if (folder !== (this.picker.edit.path ?? "")) args.push(...(folder ? ["--path", folder] : ["--clear"]));
     if (name) return this.changeProject(cx, [...args, "--", name]);
