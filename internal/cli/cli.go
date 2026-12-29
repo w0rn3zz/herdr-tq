@@ -67,8 +67,8 @@ func (e usageError) Error() string { return string(e) }
 // usageErr takes a literal English format; TestUsageFormatsTranslated checks the catalog has it.
 func usageErr(format string, a ...any) error { return usageError(i18n.T(format, a...)) }
 
-// subRefRe tells a subtask reference from a file path: L-12/a, 12/a, PROJ-500/a.
-var subRefRe = regexp.MustCompile(`^(L-[0-9]+|[0-9]+|[A-Za-z][A-Za-z0-9_]*-[0-9]+|[A-Za-z0-9_.-]*#[0-9]+)/[a-z0-9][a-z0-9-]*$`)
+// subRefRe tells a subtask reference from a file path: TASK-1/a, 12/a, PROJ-500/a.
+var subRefRe = regexp.MustCompile(`^([0-9]+|[A-Za-z][A-Za-z0-9_]*-[0-9]+|[A-Za-z0-9_.-]*#[0-9]+)/[a-z0-9][a-z0-9-]*$`)
 
 // fileLine parses "path:line"; without a line number the line is 0.
 func fileLine(arg string) (string, int) {
@@ -327,6 +327,7 @@ func (r *runner) dispatch(ctx context.Context, args []string) error {
 	c.fs.Var(&skip, "skip", "")
 	c.fs.Var(&after, "after", "")
 	c.fs.Var(&drop, "drop-after", "")
+	prefixFlag := c.fs.String("prefix", "", "")
 	pos, err := c.parse(rest)
 	r.json = *c.json
 	if err != nil {
@@ -337,7 +338,11 @@ func (r *runner) dispatch(ctx context.Context, args []string) error {
 		return usageErr("tq %s: no such command, see tq help", name)
 	}
 	var bad []string
+	var prefix *string
 	c.fs.Visit(func(f *flag.Flag) {
+		if f.Name == "prefix" {
+			prefix = prefixFlag
+		}
 		if f.Name != "json" && !cmd.allows(f.Name) {
 			bad = append(bad, "--"+f.Name)
 		}
@@ -349,6 +354,9 @@ func (r *runner) dispatch(ctx context.Context, args []string) error {
 		return usageErr("usage: %s", cmd.usage())
 	}
 
+	if prefix != nil && *prefix == "" && name != "project rename" {
+		return usageErr("usage: %s", cmd.usage())
+	}
 	if strings.HasPrefix(name, "label ") {
 		return r.label(ctx, cmd, pos, *color)
 	}
@@ -357,11 +365,11 @@ func (r *runner) dispatch(ctx context.Context, args []string) error {
 		case "project template":
 			return r.saveTemplate(ctx, pos)
 		case "project init":
-			return r.initProject(ctx, pos, *projectName, *projectTemplate)
+			return r.initProject(ctx, pos, *projectName, *projectTemplate, prefix)
 		case "project open", "project context", "project detach":
 			return r.projectAction(ctx, name, pos, *editContext)
 		}
-		return r.project(ctx, cmd, pos, *all, *none, *folder, *clearPath)
+		return r.project(ctx, cmd, pos, *all, *none, *folder, *clearPath, prefix)
 	}
 	if (name == "sub add" || name == "sub update" || name == "check promote") && *repo != "" && *repo != "." && *repo != ".." && !strings.Contains(*repo, "/") {
 		ref, _, _ := strings.Cut(pos[0], "/")
@@ -384,7 +392,7 @@ func (r *runner) dispatch(ctx context.Context, args []string) error {
 		if len(pos) == 0 && *ticket == "" {
 			return usageErr("usage: %s", cmd.usage())
 		}
-		res, err := r.app.NewProjectTask(ctx, strings.Join(pos, " "), *ticket, *profile, *project)
+		res, err := r.app.NewProjectTask(ctx, strings.Join(pos, " "), *ticket, *profile, *project, *prefixFlag)
 		if err != nil {
 			return err
 		}
@@ -392,7 +400,7 @@ func (r *runner) dispatch(ctx context.Context, args []string) error {
 	case "import":
 		var results []app.Created
 		for _, key := range pos {
-			res, err := r.app.NewProjectTask(ctx, "", key, *profile, *project)
+			res, err := r.app.NewProjectTask(ctx, "", key, *profile, *project, "")
 			if err != nil {
 				return err
 			}

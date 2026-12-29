@@ -86,7 +86,7 @@ func init() {
 		"on a push stage success records the commit in the default branch: the worktree HEAD or --commit":                                          "на стадии push успех запоминает коммит в default-ветке: HEAD worktree или --commit",
 		"one more repository of the subtask: a worktree on its branch; prints the path":                                                            "ещё один репозиторий подзадачи: worktree на её ветке; печатает путь",
 		"tq — a registry of tasks and subtasks":                                                                                                    "tq — реестр задач и подзадач",
-		"Every command has --json. A task can be named L-12, 12 or by its ticket key.":                                                             "У всех команд есть --json. Задачу можно назвать L-12, 12 или ключом тикета.",
+		"Every command has --json. Use a task key (TASK-1), numeric ID or ticket key.":                                                             "У всех команд есть --json. Укажите ключ задачи (TASK-1), числовой ID или ключ тикета.",
 
 		// cli.go
 		"a subtask is written as <task>/<suffix>, e.g. PROJ-500/api":              "подзадача пишется как <задача>/<суффикс>, например PROJ-500/api",

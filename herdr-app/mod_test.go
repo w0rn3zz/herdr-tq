@@ -45,6 +45,7 @@ for (const name of ["", "  ", "Custom"]) {
   const calls = [];
   const board = new Board();
   board.picker = { edit: {} };
+  board.projectPrefix = { value: () => "" };
   board.projectTitle = { value: () => name };
   board.projectFolder = { value: () => "/tmp/Demo" };
   board.changeProject = (_, args) => calls.push(args);

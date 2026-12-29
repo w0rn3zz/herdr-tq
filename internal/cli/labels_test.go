@@ -19,11 +19,11 @@ func TestGlobalLabels(t *testing.T) {
 	mustRun(t, "label", "new", "epic:spaces", "--color", "#112233")
 	mustRun(t, "label", "new", "feature")
 	mustRun(t, "label", "new", "unused")
-	for _, key := range []string{"L-1", "L-2", "L-1"} {
+	for _, key := range []string{"TASK-1", "TASK-2", "TASK-1"} {
 		mustRun(t, "label", "add", key, "epic:spaces")
 	}
-	mustRun(t, "label", "add", "L-1", "feature")
-	tags := show(t, "L-1").Tags
+	mustRun(t, "label", "add", "TASK-1", "feature")
+	tags := show(t, "TASK-1").Tags
 	if len(tags) != 2 || tags[0].Name != "epic:spaces" || tags[0].Color != "#112233" || tags[0].ID == 0 || tags[1].Name != "feature" {
 		t.Fatal(tags)
 	}
@@ -38,7 +38,7 @@ func TestGlobalLabels(t *testing.T) {
 	if len(catalog) != 3 || catalog[2].Name != "unused" || !slices.Equal(catalog, board.Tags) {
 		t.Fatal(catalog, board.Tags)
 	}
-	if !slices.ContainsFunc(board.Tasks, func(task app.TaskView) bool { return task.Key == "L-1" && slices.Equal(task.Tags, tags) }) {
+	if !slices.ContainsFunc(board.Tasks, func(task app.TaskView) bool { return task.Key == "TASK-1" && slices.Equal(task.Tags, tags) }) {
 		t.Fatal(board.Tasks)
 	}
 
@@ -51,7 +51,7 @@ func TestGlobalLabels(t *testing.T) {
 		var keys []string
 		for _, task := range tasks {
 			keys = append(keys, task.Key)
-			if task.Tags == nil || task.Key == "L-1" && !slices.Equal(task.Tags, tags) {
+			if task.Tags == nil || task.Key == "TASK-1" && !slices.Equal(task.Tags, tags) {
 				t.Fatal(task)
 			}
 		}
@@ -60,29 +60,29 @@ func TestGlobalLabels(t *testing.T) {
 			t.Fatalf("%v: got %v, want %v", args, keys, want)
 		}
 	}
-	check([]string{"L-1", "L-2"}, "--label", "epic:spaces")
+	check([]string{"TASK-1", "TASK-2"}, "--label", "epic:spaces")
 	check(nil, "--label", "epic")
 	check(nil, "--label", "Epic:spaces")
-	check([]string{"L-1"}, "--label", "feature", "--label", "epic:spaces")
-	check([]string{"L-1"}, "--no-project", "--label", "epic:spaces")
-	check([]string{"L-2"}, "--project", "first", "--label", "epic:spaces")
+	check([]string{"TASK-1"}, "--label", "feature", "--label", "epic:spaces")
+	check([]string{"TASK-1"}, "--no-project", "--label", "epic:spaces")
+	check([]string{"TASK-2"}, "--project", "first", "--label", "epic:spaces")
 	check(nil, "--project", "first", "--label", "feature", "--label", "epic:spaces")
-	mustRun(t, "project", "move", "L-1", "first")
-	check([]string{"L-1"}, "--project", "first", "--label", "epic:spaces", "--label", "feature")
-	check([]string{"L-1", "L-2", "L-3"}, "--project", "first")
-	mustRun(t, "project", "move", "L-1", "second")
-	check([]string{"L-1"}, "--project", "second", "--label", "feature", "--label", "epic:spaces")
+	mustRun(t, "project", "move", "TASK-1", "first")
+	check([]string{"TASK-1"}, "--project", "first", "--label", "epic:spaces", "--label", "feature")
+	check([]string{"TASK-1", "TASK-2", "TASK-3"}, "--project", "first")
+	mustRun(t, "project", "move", "TASK-1", "second")
+	check([]string{"TASK-1"}, "--project", "second", "--label", "feature", "--label", "epic:spaces")
 	mustRun(t, "label", "rename", "epic:spaces", "epic:rooms")
 	mustRun(t, "label", "color", "epic:rooms", "#AaBBcc")
 	tags[0].Name = "epic:rooms"
 	tags[0].Color = "#AaBBcc"
-	check([]string{"L-1", "L-2"}, "--label", "epic:rooms")
-	mustRun(t, "label", "remove", "L-1", "feature")
-	if got := show(t, "L-1").Tags; !slices.Equal(got, tags[:1]) {
+	check([]string{"TASK-1", "TASK-2"}, "--label", "epic:rooms")
+	mustRun(t, "label", "remove", "TASK-1", "feature")
+	if got := show(t, "TASK-1").Tags; !slices.Equal(got, tags[:1]) {
 		t.Fatal(got)
 	}
 	mustRun(t, "label", "delete", "epic:rooms")
-	for _, key := range []string{"L-1", "L-2"} {
+	for _, key := range []string{"TASK-1", "TASK-2"} {
 		if got := show(t, key).Tags; got == nil || len(got) != 0 {
 			t.Fatal(key, got)
 		}
@@ -95,18 +95,18 @@ func TestGlobalLabels(t *testing.T) {
 func TestLabelErrors(t *testing.T) {
 	setup(t)
 	mustRun(t, "new", "Parent")
-	mustRun(t, "sub", "add", "L-1", "api", "API", "--route", "quick", "--repo", clone(t))
+	mustRun(t, "sub", "add", "TASK-1", "api", "API", "--route", "quick", "--repo", clone(t))
 	mustRun(t, "label", "new", "one")
 	mustRun(t, "label", "new", "two")
 	for _, args := range [][]string{
 		{"new", "one"}, {"rename", "two", "one"}, {"new", " "}, {"new", "bad", "--color", "blue"}, {"color", "one", "#zzzzzz"},
-		{"add", "L-1/api", "one"}, {"add", "L-1", "missing"}, {"delete", "missing"}, {"remove", "L-1"},
+		{"add", "L-1/api", "one"}, {"add", "TASK-1", "missing"}, {"delete", "missing"}, {"remove", "TASK-1"},
 	} {
 		if _, code := run(t, append([]string{"label"}, args...)...); code == 0 {
 			t.Errorf("accepted %v", args)
 		}
 	}
-	if got := show(t, "L-1").Tags; len(got) != 0 {
+	if got := show(t, "TASK-1").Tags; len(got) != 0 {
 		t.Fatal(got)
 	}
 }
@@ -114,15 +114,15 @@ func TestLabelErrors(t *testing.T) {
 func TestTaskLabelJSON(t *testing.T) {
 	setup(t)
 	mustRun(t, "new", "Task", "--no-project")
-	mustRun(t, "sub", "add", "L-1", "api", "API", "--route", "quick", "--repo", clone(t))
+	mustRun(t, "sub", "add", "TASK-1", "api", "API", "--route", "quick", "--repo", clone(t))
 	mustRun(t, "label", "new", "feature")
-	mustRun(t, "label", "add", "L-1", "feature")
+	mustRun(t, "label", "add", "TASK-1", "feature")
 	var task struct {
 		Labels   map[string]any   `json:"labels"`
 		Tags     []map[string]any `json:"tags"`
 		Subtasks []map[string]any `json:"subtasks"`
 	}
-	if err := json.Unmarshal([]byte(mustRun(t, "show", "L-1", "--json")), &task); err != nil {
+	if err := json.Unmarshal([]byte(mustRun(t, "show", "TASK-1", "--json")), &task); err != nil {
 		t.Fatal(err)
 	}
 	if task.Labels == nil || len(task.Tags) != 1 || task.Tags[0]["name"] != "feature" || task.Tags[0]["color"] != "#3478FF" || task.Tags[0]["id"] == nil || len(task.Subtasks) != 1 {

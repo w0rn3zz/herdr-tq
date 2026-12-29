@@ -34,18 +34,19 @@ var commands = []command{
 	{group: "", name: "init", flags: []string{"force", "from EXAMPLE"}, help: "only create ~/.config/tq/config.toml from the example"},
 
 	{group: "Projects", name: "project template", args: "save <name>", min: 2},
-	{group: "Projects", name: "project init", args: "[<path>]", flags: []string{"template NAME", "name NAME"}, help: "link a project folder and optionally apply a template"},
+	{group: "Projects", name: "project init", args: "[<path>]", flags: []string{"template NAME", "name NAME", "prefix PREFIX"}, help: "link a project folder and optionally apply a template"},
 	{group: "Projects", name: "project open", args: "[<project>]"},
 	{group: "Projects", name: "project context", args: "[<project>]", flags: []string{"edit"}, help: "list root AGENTS.md and CLAUDE.md paths, --edit opens the first available file"},
 	{group: "Projects", name: "project detach", args: "[<project>]"},
 	{group: "Projects", name: "project list", flags: []string{"all"}},
-	{group: "Projects", name: "project new", args: "<name>", min: 1, flags: []string{"path PATH"}},
+	{group: "Projects", name: "project new", args: "<name>", min: 1, flags: []string{"path PATH", "prefix PREFIX"}},
 	{group: "Projects", name: "project path", args: "<project> [<path>]", min: 1, flags: []string{"clear"}},
 	{group: "Projects", name: "project current"},
 	{group: "Projects", name: "project repos", args: "<project>", min: 1},
 	{group: "Projects", name: "project show", args: "<project>", min: 1},
+	{group: "Projects", name: "project prefix", args: "<project> [<prefix>]", min: 1, flags: []string{"clear"}, help: "set or clear the prefix for future local tasks"},
 	{group: "Projects", name: "project color", args: "<project> <hex>", min: 2},
-	{group: "Projects", name: "project rename", args: "<project> <name>", min: 2, flags: []string{"path PATH", "clear"}},
+	{group: "Projects", name: "project rename", args: "<project> <name>", min: 2, flags: []string{"path PATH", "clear", "prefix PREFIX"}},
 	{group: "Projects", name: "project archive", args: "<project>", min: 1},
 	{group: "Projects", name: "project restore", args: "<project>", min: 1},
 	{group: "Projects", name: "project repo", args: "add|remove <project> <path>", min: 3},
@@ -59,7 +60,8 @@ var commands = []command{
 	{group: "Labels", name: "label add", args: "<task> <name>", min: 2},
 	{group: "Labels", name: "label remove", args: "<task> <name>", min: 2},
 
-	{group: groupTasks, name: "new", args: "<title>", flags: []string{"ticket KEY", "profile P", "project P", "no-project"}},
+	{group: groupTasks, name: "new", args: "<title>", flags: []string{"ticket KEY", "prefix PREFIX", "profile P", "project P", "no-project"},
+		help: "local key prefix: --prefix, then project, then task_prefix (default TASK)"},
 	{group: groupTasks, name: "import", args: "<KEY>...", min: 1, flags: []string{"profile P", "project P", "no-project"}},
 	{group: groupTasks, name: "list", flags: []string{"all", "project P", "no-project", "label NAME"}, help: "repeat --label to require all selected labels"},
 	{group: groupTasks, name: "show", args: "<task>", min: 1},
@@ -189,6 +191,6 @@ func helpText() string {
 			b.WriteString("      " + i18n.T(m) + "\n")
 		}
 	}
-	b.WriteString("\n" + i18n.T("Every command has --json. A task can be named L-12, 12 or by its ticket key.") + "\n")
+	b.WriteString("\n" + i18n.T("Every command has --json. Use a task key (TASK-1), numeric ID or ticket key.") + "\n")
 	return b.String()
 }

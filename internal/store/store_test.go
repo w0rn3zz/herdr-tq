@@ -55,7 +55,7 @@ func TestMigrateFromEveryVersion(t *testing.T) {
 			stmts := []string{
 				fmt.Sprintf("PRAGMA user_version = %d", v),
 				`INSERT INTO tasks (local_key, ticket, title, profile, rank, last_activity, created_at, updated_at)
-				 VALUES ('L-1', 'PROJ-1', 'Task', 'work', 1, '2026-12-01T10:00:00Z', '2026-12-01T10:00:00Z', '2026-12-01T10:00:00Z')`,
+				 VALUES ('L-9', 'PROJ-1', 'Task', 'work', 1, '2026-12-01T10:00:00Z', '2026-12-01T10:00:00Z', '2026-12-01T10:00:00Z')`,
 			}
 			for _, q := range stmts {
 				if _, err := old.Exec(q); err != nil {
@@ -79,7 +79,21 @@ func TestMigrateFromEveryVersion(t *testing.T) {
 			}); err != nil {
 				t.Fatal(err)
 			}
-			if task.Title != "Task" || task.Profile != "work" || task.Dir != "" || task.SessionTerminal != "" || task.TicketStatus != "" {
+			if err := s.Write(context.Background(), func(tx *Tx) error {
+				for prefix, want := range map[string]string{"L": "L-10", "TASK": "TASK-1"} {
+					next, err := tx.InsertTask("Next", "", "work", prefix)
+					if err != nil {
+						return err
+					}
+					if next.LocalKey != want {
+						return fmt.Errorf("unexpected key %s", next.LocalKey)
+					}
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if task.LocalKey != "L-9" || task.Title != "Task" || task.Profile != "work" || task.Dir != "" || task.SessionTerminal != "" || task.TicketStatus != "" {
 				t.Fatalf("task after migration: %+v", task)
 			}
 		})
@@ -176,6 +190,36 @@ func TestProjectMigrationKeepsProfiles(t *testing.T) {
 		}
 		if len(tasks) != 2 || tasks[0].Project != "" || tasks[1].Project != "example" || tasks[1].Profile != "example" {
 			t.Fatalf("migration: %+v", tasks)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestConcurrentPrefixAllocation(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "tq.db"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	var wg sync.WaitGroup
+	for i := range 12 {
+		wg.Go(func() {
+			if err := s.Write(t.Context(), func(tx *Tx) error {
+				_, err := tx.InsertTask(fmt.Sprint(i), "", "work", "MCP")
+				return err
+			}); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	if err := s.Read(t.Context(), func(tx *Tx) error {
+		for i := 1; i <= 12; i++ {
+			if _, err := tx.TaskByRef(fmt.Sprintf("MCP-%d", i)); err != nil {
+				return err
+			}
 		}
 		return nil
 	}); err != nil {

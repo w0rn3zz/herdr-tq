@@ -35,7 +35,7 @@ search, create or select a project. Use the ellipsis beside its name to rename i
 choose a color, select a root folder, link extra clones or archive it. Archiving keeps the tasks
 visible in All projects. Restore a project from Archived projects.
 
-Create tasks through your agent, `tq new` or `tq import`. Click the project in a task's details
+Create tasks with **+ New task**, through your agent, `tq new` or `tq import`. Click the project in a task's details
 to move it. Filtering the board never changes the CLI's current directory.
 
 ### Start a project
@@ -67,6 +67,35 @@ Use `tq project new "Example App" --path ~/src/example` to register an existing 
 `tq project detach [key]` removes the folder binding and manual
 clone links. Files, tasks and the project record remain. Repeat init with the same name to reconnect.
 
+### Local task keys
+
+New local tasks start at `TASK-1`. Set `task_prefix = "TEAM"` at the top level of
+`config.toml` to change the default. A project prefix takes precedence, and
+`tq new --prefix` overrides both for one task. For example, on a fresh board:
+
+```sh
+tq project new "Example" --prefix MCP
+tq new "Add a tool" --project example           # MCP-1
+tq new "Check the CLI" --project example --prefix TQ  # TQ-1
+tq new "Write a guide" --no-project --prefix mcp     # MCP-2
+tq project prefix example DOC
+tq project prefix example --clear
+```
+
+On the board, **+ New task** uses the selected project. All projects and No project
+create an unassigned task. Leave the prefix blank to inherit the default. Edit a
+project through **…** to set or clear its prefix. `tq project init` also accepts `--prefix`.
+
+Start with an ASCII letter, then use ASCII letters, digits or underscores. tq uppercases
+the prefix. Each prefix has one counter across the board. Moving tasks or changing
+settings preserves issued keys, including old `L-…` keys. No aliases are created.
+A numeric reference is the database ID, independent of the key suffix.
+
+Imports and `tq new --ticket` keep the tracker key and use the existing internal
+`L` series for their local key. Local numbering skips occupied keys. Importing or
+linking a ticket that would identify a different task fails. Use `--prefix` only
+for local tasks.
+
 ### Task labels
 
 Labels belong to parent tasks and follow them between projects. All projects and tasks
@@ -77,11 +106,11 @@ an ordinary character, so you can use names like `epic:spaces` to group related 
 tq label new epic:spaces --color '#3478FF'
 tq label new feature --color '#348855'
 tq label list
-tq label add L-1 epic:spaces
-tq label add L-1 feature
+tq label add TASK-1 epic:spaces
+tq label add TASK-1 feature
 tq list --label epic:spaces
 tq list --project example-app --label epic:spaces --label feature
-tq label remove L-1 feature
+tq label remove TASK-1 feature
 tq label rename feature enhancement
 tq label color enhancement '#9933BB'
 tq label delete enhancement
@@ -153,8 +182,8 @@ then the closest active project folder. No match leaves tasks unassigned.
 
 Discovery runs on demand. It walks grouping folders, skips hidden directories, symlinks,
 node_modules and vendor, and stops at each checkout. Link extra clones manually as needed.
-Use a unique checkout name with `tq sub add L-1 api "Fix API" --repo example-api`
-or `tq sub update L-1/api --repo example-api`. Use a full path for duplicate names.
+Use a unique checkout name with `tq sub add TASK-1 api "Fix API" --repo example-api`
+or `tq sub update TASK-1/api --repo example-api`. Use a full path for duplicate names.
 The board keeps its explicit project selection independent of the window's working directory.
 
 Project keys stay stable across renames. Each clone can belong to one project. Linking a repository

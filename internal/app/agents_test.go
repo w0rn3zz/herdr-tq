@@ -1201,7 +1201,7 @@ func TestProjectStageAndPlanner(t *testing.T) {
 	if err := os.WriteFile(file, []byte("Private instructions"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	p := must(h.a.EditProject(h.ctx, "new", "", "Notes", &dir))(t)
+	p := must(h.a.EditProject(h.ctx, "new", "", "Notes", &dir, nil))(t)
 	s := h.sub("PROJ-85", SubSpec{Route: "notes"})
 	must(h.a.MoveProject(h.ctx, s.key, p.Key))(t)
 	must(h.a.StartPlanner(h.ctx, s.key))(t)
@@ -1223,7 +1223,7 @@ func TestProjectStageAndPlanner(t *testing.T) {
 	s.move("Accept", "review")
 	s.move("Draft", "revise")
 	other := must(filepath.EvalSymlinks(t.TempDir()))(t)
-	must(h.a.EditProject(h.ctx, "path", p.Key, "", &other))(t)
+	must(h.a.EditProject(h.ctx, "path", p.Key, "", &other, nil))(t)
 	if tab := s.card().SessionTab; tab != "" {
 		t.Fatal("session belongs to the old folder", tab)
 	}
@@ -1252,7 +1252,7 @@ func TestProjectInstructionBriefs(t *testing.T) {
 				work.SkillAddons = map[string][]string{"tq/plan": {"plan-addon"}, "tq/dev": {"dev-addon"}}
 				h.a.cfg.Profiles["work"] = work
 				dir := must(filepath.EvalSymlinks(t.TempDir()))(t)
-				p := must(h.a.EditProject(h.ctx, "new", "", "Example", &dir))(t)
+				p := must(h.a.EditProject(h.ctx, "new", "", "Example", &dir, nil))(t)
 				if legacy {
 					if err := os.MkdirAll(filepath.Join(dir, ".tq", "skills"), 0755); err != nil {
 						t.Fatal(err)

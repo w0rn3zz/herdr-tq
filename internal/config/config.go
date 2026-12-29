@@ -151,6 +151,7 @@ type Config struct {
 	// Example is the config example tq setup takes new settings from; empty — the builtin one.
 	Example        string                 `toml:"example"`
 	StaleAfter     Duration               `toml:"stale_after"`
+	TaskPrefix     string                 `toml:"task_prefix"`
 	DefaultProfile string                 `toml:"default_profile"`
 	DefaultRoute   string                 `toml:"default_route"`
 	DefaultCheck   string                 `toml:"default_check"`
@@ -202,6 +203,7 @@ func jetbrains(app, bin string) Editor {
 
 func Load(path string) (Config, error) {
 	cfg := Config{
+		TaskPrefix: "TASK",
 		Watch: Watch{Every: Duration{time.Minute}, PRsEvery: Duration{5 * time.Minute},
 			ReleaseTimeout: Duration{4 * time.Hour}, PassTimeout: Duration{10 * time.Minute}},
 		StaleAfter:   Duration{5 * 24 * time.Hour},
@@ -232,6 +234,10 @@ func Load(path string) (Config, error) {
 		}
 	}
 	cfg.renameOldSkills()
+	cfg.TaskPrefix, err = model.TaskPrefix(cfg.TaskPrefix)
+	if err != nil {
+		return cfg, i18n.Errorf("config %s: %w", path, err)
+	}
 	if err := cfg.Validate(); err != nil {
 		return cfg, i18n.Errorf("config %s: %w", path, err)
 	}
