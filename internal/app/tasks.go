@@ -23,15 +23,8 @@ func (a *App) NewTask(ctx context.Context, title, ticket, profile string) (Creat
 }
 
 func (a *App) NewProjectTask(ctx context.Context, title, ticket, profile, project, prefix string) (Created, error) {
-	if prefix != "" {
-		if ticket != "" {
-			return Created{}, usage("choose either --prefix or --ticket")
-		}
-		var err error
-		prefix, err = model.TaskPrefix(prefix)
-		if err != nil {
-			return Created{}, &UsageError{err.Error()}
-		}
+	if prefix != "" && ticket != "" {
+		return Created{}, usage("choose either --prefix or --ticket")
 	}
 	title = strings.TrimSpace(title)
 	ticket = normTicket(ticket)
@@ -78,6 +71,10 @@ func (a *App) NewProjectTask(ctx context.Context, title, ticket, profile, projec
 			// Imported tasks keep a separate local key even if the ticket is unlinked later.
 			prefix = "L"
 		} else {
+			prefix, err = model.TaskPrefix(cmp.Or(prefix, a.cfg.TaskPrefix))
+			if err != nil {
+				return &UsageError{err.Error()}
+			}
 			existing, err = tx.ActiveTaskByTitle(title, profile, project)
 		}
 		if err == nil {
@@ -87,7 +84,6 @@ func (a *App) NewProjectTask(ctx context.Context, title, ticket, profile, projec
 		if !errors.Is(err, store.ErrNotFound) {
 			return err
 		}
-		prefix = cmp.Or(prefix, a.cfg.TaskPrefix)
 		t, err := tx.InsertTask(title, ticket, profile, prefix)
 		if err != nil {
 			return err

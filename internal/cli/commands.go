@@ -61,7 +61,7 @@ var commands = []command{
 	{group: "Labels", name: "label remove", args: "<task> <name>", min: 2},
 
 	{group: groupTasks, name: "new", args: "<title>", flags: []string{"ticket KEY", "prefix PREFIX", "profile P", "project P", "no-project"},
-		help: "local key prefix: --prefix, then project, then task_prefix (default TASK)"},
+		help: "local key prefix (up to 64 characters): --prefix, then project, then task_prefix (default TASK)"},
 	{group: groupTasks, name: "import", args: "<KEY>...", min: 1, flags: []string{"profile P", "project P", "no-project"}},
 	{group: groupTasks, name: "list", flags: []string{"all", "project P", "no-project", "label NAME"}, help: "repeat --label to require all selected labels"},
 	{group: groupTasks, name: "show", args: "<task>", min: 1},

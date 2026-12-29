@@ -22,7 +22,7 @@ const RU = {
   "New task in {0}": "Новая задача в проекте {0}",
   "New task without a project": "Новая задача без проекта",
   "Task prefix": "Префикс задач",
-  "Optional prefix": "Префикс (необязательно)",
+  "Optional prefix (up to 64 characters)": "Префикс (необязательно, до 64 символов)",
   "New project": "Новый проект",
   "+ New project": "+ Создать проект",
   "Edit project": "Настройки проекта",
@@ -375,9 +375,9 @@ export default class Board extends View {
     this.findProject.on("change", (_e, cx) => cx.notify());
     this.newTitle = InputState.new({ placeholder: tr("Title") });
     this.newTitle.on("submit", (_e, cx) => this.saveTask(cx));
-    this.newPrefix = InputState.new({ placeholder: tr("Optional prefix") });
+    this.newPrefix = InputState.new({ placeholder: tr("Optional prefix (up to 64 characters)") });
     this.newPrefix.on("submit", (_e, cx) => this.saveTask(cx));
-    this.projectPrefix = InputState.new({ placeholder: tr("Optional prefix") });
+    this.projectPrefix = InputState.new({ placeholder: tr("Optional prefix (up to 64 characters)") });
     this.projectPrefix.on("submit", (_e, cx) => this.saveProject(cx));
     this.projectTitle = InputState.new({ placeholder: tr("Project name") });
     this.projectTitle.on("submit", (_e, cx) => this.saveProject(cx));

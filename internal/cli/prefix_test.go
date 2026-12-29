@@ -56,9 +56,11 @@ func TestTaskPrefixes(t *testing.T) {
 			t.Fatalf("project prefix %q: %d", bad, code)
 		}
 	}
-	configure("bad-key")
-	if _, code := run(t, "new", "Bad"); code == 0 {
-		t.Fatal("invalid config accepted")
+	for _, bad := range []string{"bad-key", strings.Repeat("A", 65)} {
+		configure(bad)
+		if _, code := run(t, "new", "Bad"); code == 0 {
+			t.Fatalf("invalid task_prefix %q accepted", bad)
+		}
 	}
 }
 
@@ -102,5 +104,27 @@ func TestBoardProjectPrefix(t *testing.T) {
 	mustRun(t, "new", "Next", "--project", "demo")
 	if show(t, "TASK-1").Project != "demo" || !strings.Contains(mustRun(t, "project", "show", "demo"), dir) {
 		t.Fatal("clearing prefix lost project binding")
+	}
+}
+
+func TestTaskPrefixLength(t *testing.T) {
+	setup(t)
+	prefix := strings.Repeat("A", 64)
+	mustRun(t, "project", "new", "Demo", "--prefix", prefix)
+	for _, bad := range []string{prefix + "A", strings.Repeat("A", 254)} {
+		for _, args := range [][]string{{"new", "Rejected", "--prefix", bad}, {"project", "prefix", "demo", bad}} {
+			if out, code := run(t, args...); code != 2 || !strings.Contains(out, "64") {
+				t.Errorf("%s with %d characters: exit %d, %s", args[0], len(bad), code, out)
+			}
+		}
+	}
+	mustRun(t, "new", "Boundary", "--project", "demo")
+	key := prefix + "-1"
+	dir := strings.TrimSpace(mustRun(t, "dir", "show", key))
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() || info.Name() != key {
+		t.Fatalf("task directory %q: %v", dir, err)
+	}
+	if strings.Contains(mustRun(t, "list"), "Rejected") {
+		t.Fatal("oversized prefix persisted")
 	}
 }

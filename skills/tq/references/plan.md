@@ -34,7 +34,7 @@ Write to the registry only through `tq` (`tq --help`). Read with `tq show <task>
 - For a local task use the returned `task.key` from `tq new "Title" --json`.
   Use `--prefix MCP` for a one-time override, including with `--no-project`.
   Otherwise the project prefix wins over top-level `task_prefix` (default `TASK`).
-  Prefixes start with an ASCII letter and contain only ASCII letters, digits and underscores.
+  Use up to 64 ASCII characters. Start with a letter, then use letters, digits or underscores.
   Each uppercase prefix shares one counter across projects and loose tasks. Occupied keys
   are skipped. Never infer the key from a numeric ID or rename tasks after a move.
 - Set a project prefix with `tq project prefix <key> MCP` or clear it with

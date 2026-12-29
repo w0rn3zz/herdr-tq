@@ -86,8 +86,8 @@ On the board, **+ New task** uses the selected project. All projects and No proj
 create an unassigned task. Leave the prefix blank to inherit the default. Edit a
 project through **…** to set or clear its prefix. `tq project init` also accepts `--prefix`.
 
-Start with an ASCII letter, then use ASCII letters, digits or underscores. tq uppercases
-the prefix. Each prefix has one counter across the board. Moving tasks or changing
+Use up to 64 characters. Start with an ASCII letter, then use ASCII letters, digits or
+underscores. tq uppercases the prefix. Each prefix has one counter across the board. Moving tasks or changing
 settings preserves issued keys, including old `L-…` keys. No aliases are created.
 A numeric reference is the database ID, independent of the key suffix.
 
