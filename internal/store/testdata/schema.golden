@@ -176,7 +176,8 @@ CREATE TABLE tasks (
   last_activity    TEXT NOT NULL,
   created_at       TEXT NOT NULL,
   updated_at       TEXT NOT NULL
-, project TEXT REFERENCES projects(key));
+, project TEXT REFERENCES projects(key), archived INTEGER NOT NULL DEFAULT 0
+  CHECK (archived = 0 OR (archived = 1 AND status = 'done')));
 
 CREATE TABLE trusted_repos (
   path TEXT PRIMARY KEY,

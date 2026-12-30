@@ -21,6 +21,7 @@ type Task struct {
 	Profile      string
 	Project      string
 	Status       model.TaskStatus
+	Archived     bool
 	PausedUntil  *time.Time
 	PauseReason  string
 	Rank         float64
@@ -40,13 +41,13 @@ func (t Task) Key() string {
 	return t.LocalKey
 }
 
-const taskCols = `id, local_key, ticket, title, profile, status, paused_until, pause_reason, rank, last_activity, created_at, updated_at, ticket_status, session_terminal, session_space, dir, coalesce(project,'')`
+const taskCols = `id, local_key, ticket, title, profile, status, paused_until, pause_reason, rank, last_activity, created_at, updated_at, ticket_status, session_terminal, session_space, dir, coalesce(project,''), archived`
 
 func scanTask(row interface{ Scan(...any) error }) (Task, error) {
 	var t Task
 	var ticket, paused sql.NullString
 	var last, created, updated string
-	err := row.Scan(&t.ID, &t.LocalKey, &ticket, &t.Title, &t.Profile, &t.Status, &paused, &t.PauseReason, &t.Rank, &last, &created, &updated, &t.TicketStatus, &t.SessionTerminal, &t.SessionSpace, &t.Dir, &t.Project)
+	err := row.Scan(&t.ID, &t.LocalKey, &ticket, &t.Title, &t.Profile, &t.Status, &paused, &t.PauseReason, &t.Rank, &last, &created, &updated, &t.TicketStatus, &t.SessionTerminal, &t.SessionSpace, &t.Dir, &t.Project, &t.Archived)
 	if errors.Is(err, sql.ErrNoRows) {
 		return t, ErrNotFound
 	}
@@ -107,7 +108,11 @@ func (t *Tx) TaskByRef(ref string) (Task, error) {
 	if n, err := strconv.ParseInt(ref, 10, 64); err == nil {
 		return t.TaskByID(n)
 	}
-	up := strings.ToUpper(ref)
+	return t.TaskByKey(ref)
+}
+
+func (t *Tx) TaskByKey(ref string) (Task, error) {
+	up := strings.ToUpper(strings.TrimSpace(ref))
 	task, err := scanTask(t.queryRow(`SELECT `+taskCols+` FROM tasks WHERE local_key = ? OR upper(ticket) = ?`, up, up))
 	if errors.Is(err, ErrNotFound) {
 		return task, i18n.Errorf("task %s: %w", ref, ErrNotFound)
@@ -120,11 +125,19 @@ func (t *Tx) ActiveTaskByTitle(title, profile, project string) (Task, error) {
 }
 
 func (t *Tx) Tasks(includeDone bool) ([]Task, error) {
-	q := `SELECT ` + taskCols + ` FROM tasks`
+	return t.tasks(includeDone, false)
+}
+
+func (t *Tx) ArchivedTasks() ([]Task, error) {
+	return t.tasks(true, true)
+}
+
+func (t *Tx) tasks(includeDone, archived bool) ([]Task, error) {
+	q := `SELECT ` + taskCols + ` FROM tasks WHERE archived = ?`
 	if !includeDone {
-		q += ` WHERE status != 'done'`
+		q += ` AND status != 'done'`
 	}
-	rows, err := t.query(q + ` ORDER BY rank`)
+	rows, err := t.query(q+` ORDER BY rank`, archived)
 	if err != nil {
 		return nil, err
 	}
@@ -138,6 +151,11 @@ func (t *Tx) Tasks(includeDone bool) ([]Task, error) {
 		out = append(out, task)
 	}
 	return out, rows.Err()
+}
+
+func (t *Tx) SetTaskArchived(id int64, archived bool) error {
+	_, err := t.exec(`UPDATE tasks SET archived = ? WHERE id = ?`, archived, id)
+	return err
 }
 
 func (t *Tx) UpdateTask(task Task) error {

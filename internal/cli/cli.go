@@ -301,6 +301,7 @@ func (r *runner) dispatch(ctx context.Context, args []string) error {
 		route           = c.fs.String("route", "", "")
 		note            = c.fs.String("note", "", "")
 		repo            = c.fs.String("repo", "", "")
+		archived        = c.fs.Bool("archived", false, "")
 		all             = c.fs.Bool("all", false, "")
 		limit           = c.fs.Int("n", 30, "")
 		answer          = c.fs.String("answer", "", "")
@@ -414,8 +415,29 @@ func (r *runner) dispatch(ctx context.Context, args []string) error {
 			r.created(res)
 		}
 		return nil
+	case "archive", "restore":
+		keys, err := r.app.SetTasksArchived(ctx, pos, name == "archive")
+		if err != nil {
+			return err
+		}
+		if r.json {
+			r.print(map[string]any{"keys": keys, "archived": name == "archive"})
+		} else if name == "archive" {
+			fmt.Fprintln(r.out, i18n.T("Archived: %s", strings.Join(keys, ", ")))
+		} else {
+			fmt.Fprintln(r.out, i18n.T("Restored to Done: %s", strings.Join(keys, ", ")))
+		}
+		return nil
 	case "list", "board":
-		b, err := r.app.Board(ctx, *all)
+		if *all && *archived {
+			return usageErr("choose either --all or --archived")
+		}
+		var b app.BoardView
+		if *archived {
+			b, err = r.app.ArchiveBoard(ctx)
+		} else {
+			b, err = r.app.Board(ctx, *all)
+		}
 		if err != nil {
 			return err
 		}
@@ -450,6 +472,10 @@ func (r *runner) dispatch(ctx context.Context, args []string) error {
 			b.DataDir = r.paths.Data
 			b.Update = r.updateAvailable()
 			r.print(b)
+			return nil
+		}
+		if *archived && len(b.Tasks) == 0 {
+			fmt.Fprintln(r.out, i18n.T("No archived tasks"))
 			return nil
 		}
 		r.list(b.Tasks)

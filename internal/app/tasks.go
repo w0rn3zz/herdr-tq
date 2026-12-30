@@ -212,6 +212,9 @@ func (a *App) CloseTask(ctx context.Context, taskRef, reason string) (TaskView, 
 
 func (a *App) ReopenTask(ctx context.Context, taskRef string) (TaskView, error) {
 	return a.mutateTask(ctx, taskRef, func(_ *store.Tx, t *store.Task, _ TaskView) (string, map[string]any, error) {
+		if t.Archived {
+			return "", nil, usage("task %s is archived, run tq restore first", t.Key())
+		}
 		if t.Status != model.TaskDone {
 			return "", nil, nil
 		}
@@ -390,4 +393,52 @@ func normTicket(key string) string {
 		key = strings.ToUpper(key)
 	}
 	return key
+}
+
+func (a *App) SetTasksArchived(ctx context.Context, keys []string, archived bool) ([]string, error) {
+	if len(keys) == 0 {
+		return nil, usage("at least one task key is required")
+	}
+	event := "task.archived"
+	if !archived {
+		event = "task.restored"
+	}
+	var changed []string
+	err := a.store.Write(ctx, func(tx *store.Tx) error {
+		seen := make(map[int64]bool)
+		for _, key := range keys {
+			task, err := tx.TaskByKey(key)
+			if errors.Is(err, store.ErrNotFound) {
+				return usage("task %s not found, no tasks changed", key)
+			}
+			if err != nil {
+				return err
+			}
+			if seen[task.ID] {
+				continue
+			}
+			seen[task.ID] = true
+			if task.Status != model.TaskDone {
+				return usage("task %s is not in Done, no tasks changed", task.Key())
+			}
+			if task.Archived == archived {
+				if archived {
+					return usage("task %s is already archived, no tasks changed", task.Key())
+				}
+				return usage("task %s is not archived, no tasks changed", task.Key())
+			}
+			if err := tx.SetTaskArchived(task.ID, archived); err != nil {
+				return err
+			}
+			if err := tx.AddEvent(task.ID, nil, a.Actor, event, ""); err != nil {
+				return err
+			}
+			changed = append(changed, task.Key())
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return changed, nil
 }
