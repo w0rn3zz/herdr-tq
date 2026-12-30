@@ -6,7 +6,7 @@ Write to the registry only through `tq` (`tq --help`). Read with `tq show <task>
 
 - Check `tq label list --json` for the shared catalog. Use exact, case-sensitive names.
   Create a missing label with `tq label new epic:spaces --color '#3478FF'`.
-- Use `tq label add L-1 epic:spaces` or `tq label remove L-1 epic:spaces` on a parent task.
+- Use `tq label add TASK-1 epic:spaces` or `tq label remove TASK-1 epic:spaces` on a parent task.
   Labels work without a project and survive project moves. Subtasks have no labels of their own.
 - Use `tq list --label epic:spaces --label feature --json` to require both labels.
   Add `--project <key>` or `--no-project` as needed. Omit all label flags to include unlabeled tasks.
@@ -31,6 +31,17 @@ Write to the registry only through `tq` (`tq --help`). Read with `tq show <task>
 
 - Inspect `tq project list --json`, `tq project show <key> --json` and `tq list --project <key> --json`.
   Use `--all` for archived projects or completed tasks. Use `tq list --no-project --json` for loose tasks.
+- For a local task use the returned `task.key` from `tq new "Title" --json`.
+  Use `--prefix MCP` for a one-time override, including with `--no-project`.
+  Otherwise the project prefix wins over top-level `task_prefix` (default `TASK`).
+  Use up to 64 ASCII characters. Start with a letter, then use letters, digits or underscores.
+  Each uppercase prefix shares one counter across projects and loose tasks. Occupied keys
+  are skipped. Never infer the key from a numeric ID or rename tasks after a move.
+- Set a project prefix with `tq project prefix <key> MCP` or clear it with
+  `tq project prefix <key> --clear`. Both affect future tasks only. Project new and init
+  accept `--prefix MCP`. Check `task_prefix` in project show JSON.
+- Keep tracker keys on import. Do not combine `--ticket` with `--prefix`. If a local key
+  already occupies the ticket key, report the conflict to the person.
 - An explicit project wins. Use `tq new "Title" --project <key> --json` or `--no-project`.
   With neither flag, new and import use a linked clone first, then the closest active
   project folder, otherwise no project. Check `tq project current --json` in the relevant

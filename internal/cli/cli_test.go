@@ -139,22 +139,22 @@ func TestPauseAndPromote(t *testing.T) {
 		t.Fatalf("repeated new without a ticket created a duplicate: %d", len(tasks))
 	}
 
-	mustRun(t, "pause", "L-1", "--until", "3d", "--reason", "waiting for an answer")
-	if v := show(t, "L-1"); !v.Labels.Paused || v.PauseReason != "waiting for an answer" {
+	mustRun(t, "pause", "TASK-1", "--until", "3d", "--reason", "waiting for an answer")
+	if v := show(t, "TASK-1"); !v.Labels.Paused || v.PauseReason != "waiting for an answer" {
 		t.Fatalf("pause: %+v", v)
 	}
-	mustRun(t, "unpause", "L-1")
-	if v := show(t, "L-1"); v.Labels.Paused {
+	mustRun(t, "unpause", "TASK-1")
+	if v := show(t, "TASK-1"); v.Labels.Paused {
 		t.Fatal("pause not lifted")
 	}
 
-	mustRun(t, "check", "add", "L-1", "agree with security")
-	mustRun(t, "check", "promote", "L-1", "1", "ib", "--route", "quick", "--repo", clone(t))
-	v := show(t, "L-1")
+	mustRun(t, "check", "add", "TASK-1", "agree with security")
+	mustRun(t, "check", "promote", "TASK-1", "1", "ib", "--route", "quick", "--repo", clone(t))
+	v := show(t, "TASK-1")
 	if len(v.Subtasks) != 1 || v.Subtasks[0].Route != "quick" || v.Checklist[0].PromotedTo != "ib" {
 		t.Fatalf("promote: %+v", v)
 	}
-	if _, code := run(t, "check", "done", "L-1", "1"); code != 2 {
+	if _, code := run(t, "check", "done", "TASK-1", "1"); code != 2 {
 		t.Fatalf("checking a promoted item: exit code %d", code)
 	}
 }

@@ -1,12 +1,15 @@
 # Setting up tq
 
 tq is a CLI and a board. The model and rules live in `tq`; the config is `~/.config/tq/config.toml`;
-the board in Herdr app only displays. Details: `tq help`, comments in the config, `tq init --example`
+the board in Herdr app calls the CLI. Details: `tq help`, comments in the config, `tq init --example`
 (the built-in example with comments).
 
 Talk to the person in their language. Ask one block at a time, propose a default, edit the config only
 after "ok". After every edit run `tq list` — it loads the config and shows an error right away (unknown
 keys are errors too).
+
+Set top-level `task_prefix = "TEAM"` to change the default for new local tasks
+from `TASK`. See `plan.md` for project and single-task overrides.
 
 ## 1. Install
 

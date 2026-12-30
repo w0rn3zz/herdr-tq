@@ -49,16 +49,16 @@ func (a *App) Projects(ctx context.Context) ([]store.Project, error) {
 }
 
 func (a *App) ChangeProject(ctx context.Context, op, key, value string) (store.Project, error) {
-	return a.EditProject(ctx, op, key, value, nil)
+	return a.EditProject(ctx, op, key, value, nil, nil)
 }
 
 // Apply name and folder changes in the same transaction.
-func (a *App) EditProject(ctx context.Context, op, key, value string, path *string) (store.Project, error) {
-	return a.editProject(ctx, op, key, value, path, nil)
+func (a *App) EditProject(ctx context.Context, op, key, value string, path, prefix *string) (store.Project, error) {
+	return a.editProject(ctx, op, key, value, path, prefix, nil)
 }
 
 // Publish the binding only once the project files have been created.
-func (a *App) InitProject(ctx context.Context, name, dir string, defaults *store.ProjectDefaults, prepare func() error) (store.Project, error) {
+func (a *App) InitProject(ctx context.Context, name, dir string, prefix *string, defaults *store.ProjectDefaults, prepare func() error) (store.Project, error) {
 	if defaults != nil {
 		if _, ok := a.cfg.Profiles[defaults.Profile]; defaults.Profile != "" && !ok {
 			return store.Project{}, usage("no profile %q in the config", defaults.Profile)
@@ -67,7 +67,7 @@ func (a *App) InitProject(ctx context.Context, name, dir string, defaults *store
 			return store.Project{}, usage("no route %q in the config", defaults.Route)
 		}
 	}
-	return a.editProject(ctx, "init", "", name, &dir, func(p *store.Project) error {
+	return a.editProject(ctx, "init", "", name, &dir, prefix, func(p *store.Project) error {
 		if defaults != nil {
 			p.ProjectDefaults = *defaults
 		}
@@ -75,7 +75,7 @@ func (a *App) InitProject(ctx context.Context, name, dir string, defaults *store
 	})
 }
 
-func (a *App) editProject(ctx context.Context, op, key, value string, path *string, prepare func(*store.Project) error) (store.Project, error) {
+func (a *App) editProject(ctx context.Context, op, key, value string, path, prefix *string, prepare func(*store.Project) error) (store.Project, error) {
 	var p store.Project
 	err := a.store.Write(ctx, func(tx *store.Tx) error {
 		ps, err := tx.Projects()
@@ -108,6 +108,15 @@ func (a *App) editProject(ctx context.Context, op, key, value string, path *stri
 				return err
 			}
 		}
+		if prefix != nil {
+			p.TaskPrefix = ""
+			if *prefix != "" {
+				p.TaskPrefix, err = model.TaskPrefix(*prefix)
+				if err != nil {
+					return &UsageError{err.Error()}
+				}
+			}
+		}
 		if path != nil {
 			if *path != "" {
 				for _, other := range ps {
@@ -126,7 +135,7 @@ func (a *App) editProject(ctx context.Context, op, key, value string, path *stri
 				}
 			}
 			p.Path, p.Repos = "", []string{}
-		case "path":
+		case "path", "prefix":
 		case "new", "rename":
 			name := strings.TrimSpace(value)
 			slug := strings.Trim(separators.ReplaceAllString(strings.ToLower(name), "-"), "-_")

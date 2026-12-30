@@ -63,7 +63,7 @@ tq move PROJ-541/deps Dev
 tq pause PROJ-541 --until 7d --reason "waiting for a library release"
 
 tq new "Personal backup script" --profile personal
-tq sub add L-6 script "Script and launchd" --route quick --repo "$c/scripts"
+tq sub add TASK-1 script "Script and launchd" --route quick --repo "$c/scripts"
 
 tq new "Contract with a data vendor" --ticket PROJ-570
 tq sub add PROJ-570 terms "Draft the terms" --route approval

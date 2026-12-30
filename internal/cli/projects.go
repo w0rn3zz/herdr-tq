@@ -33,7 +33,7 @@ func (r *runner) inferProject(ctx context.Context) (string, error) {
 	return currentProject(ctx, ps)
 }
 
-func (r *runner) project(ctx context.Context, cmd command, args []string, all, none bool, folder string, clear bool) error {
+func (r *runner) project(ctx context.Context, cmd command, args []string, all, none bool, folder string, clear bool, prefix *string) error {
 	op := strings.TrimPrefix(cmd.name, "project ")
 	invalid := func() error { return usageErr("usage: %s", cmd.usage()) }
 	if op == "move" {
@@ -44,6 +44,16 @@ func (r *runner) project(ctx context.Context, cmd command, args []string, all, n
 			return invalid()
 		}
 		return r.task(r.app.MoveProject(ctx, args[0], args[1]))
+	}
+	if op == "prefix" {
+		switch {
+		case clear && len(args) == 1:
+			prefix = new(string)
+		case !clear && len(args) == 2 && args[1] != "":
+			prefix = &args[1]
+		default:
+			return invalid()
+		}
 	}
 	var path *string
 	if op == "path" {
@@ -58,7 +68,7 @@ func (r *runner) project(ctx context.Context, cmd command, args []string, all, n
 	if clear && folder != "" {
 		return invalid()
 	}
-	if clear {
+	if clear && op != "prefix" {
 		path = &folder
 	}
 	if folder != "" {
@@ -110,11 +120,11 @@ func (r *runner) project(ctx context.Context, cmd command, args []string, all, n
 			ps = slices.DeleteFunc(ps, func(p store.Project) bool { return p.Archived })
 		}
 	case "new":
-		p, err = r.app.EditProject(ctx, op, "", strings.Join(args, " "), path)
-	case "path":
-		p, err = r.app.EditProject(ctx, op, args[0], "", path)
+		p, err = r.app.EditProject(ctx, op, "", strings.Join(args, " "), path, prefix)
+	case "path", "prefix":
+		p, err = r.app.EditProject(ctx, op, args[0], "", path, prefix)
 	case "rename", "color":
-		p, err = r.app.EditProject(ctx, op, args[0], strings.Join(args[1:], " "), path)
+		p, err = r.app.EditProject(ctx, op, args[0], strings.Join(args[1:], " "), path, prefix)
 	case "archive", "restore":
 		if len(args) != 1 {
 			return invalid()
@@ -149,6 +159,9 @@ func (r *runner) project(ctx context.Context, cmd command, args []string, all, n
 	}
 	for _, item := range ps {
 		fmt.Fprintf(r.out, "%s  %s", item.Key, item.Name)
+		if item.TaskPrefix != "" {
+			fmt.Fprintf(r.out, "  [%s]", item.TaskPrefix)
+		}
 		if item.Archived {
 			fmt.Fprint(r.out, "  [×]")
 		}

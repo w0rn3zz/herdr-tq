@@ -89,7 +89,7 @@ func (r *runner) openProject(dir, file string) error {
 	return err
 }
 
-func (r *runner) initProject(ctx context.Context, args []string, name, template string) error {
+func (r *runner) initProject(ctx context.Context, args []string, name, template string, prefix *string) error {
 	if len(args) > 1 {
 		return usageErr("expected at most one project or folder")
 	}
@@ -111,7 +111,7 @@ func (r *runner) initProject(ctx context.Context, args []string, name, template 
 	if err = checkProjectRoot(ctx, dir); err != nil {
 		return err
 	}
-	p, err := r.app.InitProject(ctx, name, dir, defaults, func() error {
+	p, err := r.app.InitProject(ctx, name, dir, prefix, defaults, func() error {
 		if template == "fullstack" {
 			if err := initEmptyRepo(ctx, dir); err != nil {
 				return err

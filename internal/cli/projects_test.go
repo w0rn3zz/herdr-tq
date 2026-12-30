@@ -19,7 +19,7 @@ func TestProjectsAndLooseTasks(t *testing.T) {
 	mustRun(t, "new", "Fix", "--project", "First Project")
 	mustRun(t, "project", "rename", "first-project", "Next")
 	mustRun(t, "project", "color", "first-project", "#0987ab")
-	if _, code := run(t, "project", "move", "L-1", "first-project"); code == 0 {
+	if _, code := run(t, "project", "move", "TASK-1", "first-project"); code == 0 {
 		t.Fatal("duplicate move succeeded")
 	}
 	for _, args := range [][]string{{"--project", "Next"}, {"--no-project"}} {
@@ -28,11 +28,11 @@ func TestProjectsAndLooseTasks(t *testing.T) {
 			t.Fatalf("filter %v: %v %v", args, tasks, err)
 		}
 	}
-	mustRun(t, "rename", "L-1", "Other")
-	before := show(t, "L-1")
-	mustRun(t, "project", "move", "L-1", "Next")
+	mustRun(t, "rename", "TASK-1", "Other")
+	before := show(t, "TASK-1")
+	mustRun(t, "project", "move", "TASK-1", "Next")
 	mustRun(t, "project", "archive", "first-project")
-	after := show(t, "L-1")
+	after := show(t, "TASK-1")
 	if before.Profile != after.Profile || after.Project != "first-project" {
 		t.Fatal(after)
 	}
@@ -40,8 +40,8 @@ func TestProjectsAndLooseTasks(t *testing.T) {
 		t.Fatal("assigned archived project")
 	}
 	mustRun(t, "project", "restore", "first-project")
-	mustRun(t, "project", "move", "L-1", "--no-project")
-	if show(t, "L-1").Project != "" {
+	mustRun(t, "project", "move", "TASK-1", "--no-project")
+	if show(t, "TASK-1").Project != "" {
 		t.Fatal("expected a loose task")
 	}
 }
@@ -163,7 +163,7 @@ func TestInitProjectWithoutGit(t *testing.T) {
 	mustRun(t, "project", "init", root, "--template", "university")
 	t.Chdir(root)
 	mustRun(t, "new", "Report")
-	if show(t, "L-1").Project != "course" {
+	if show(t, "TASK-1").Project != "course" {
 		t.Fatal("missing inferred project")
 	}
 	if _, err := os.Stat(".tq"); !os.IsNotExist(err) {
@@ -181,7 +181,7 @@ func TestInitProjectWithoutGit(t *testing.T) {
 	if _, err := os.Stat(".git"); !os.IsNotExist(err) {
 		t.Fatal("unexpected repository")
 	}
-	if show(t, "L-1").Project != "course" {
+	if show(t, "TASK-1").Project != "course" {
 		t.Fatal("lost task history")
 	}
 }
@@ -331,7 +331,7 @@ func TestInitRejectsDisposableWorktree(t *testing.T) {
 		t.Fatal("unexpected context in a worktree")
 	}
 	mustRun(t, "new", "Fix")
-	if got := show(t, "L-1").Project; got != "code" {
+	if got := show(t, "TASK-1").Project; got != "code" {
 		t.Fatal(got)
 	}
 }
@@ -350,19 +350,19 @@ func TestTemplateDefaultsAndExplicitOverrides(t *testing.T) {
 	t.Chdir(dir)
 	mustRun(t, "project", "init")
 	mustRun(t, "new", "Report")
-	mustRun(t, "sub", "add", "L-1", "draft", "Draft")
-	if got := show(t, "L-1"); got.Profile != "personal" || got.Subtasks[0].Route != "notes" {
+	mustRun(t, "sub", "add", "TASK-1", "draft", "Draft")
+	if got := show(t, "TASK-1"); got.Profile != "personal" || got.Subtasks[0].Route != "notes" {
 		t.Fatal(got)
 	}
 	mustRun(t, "new", "Review", "--profile", "work")
-	mustRun(t, "sub", "add", "L-2", "draft", "Review", "--route", "approval")
-	if got := show(t, "L-2"); got.Profile != "work" || got.Subtasks[0].Route != "approval" {
+	mustRun(t, "sub", "add", "TASK-2", "draft", "Review", "--route", "approval")
+	if got := show(t, "TASK-2"); got.Profile != "work" || got.Subtasks[0].Route != "approval" {
 		t.Fatal(got)
 	}
 	mustRun(t, "project", "template", "save", "copies")
 	mustRun(t, "project", "init", filepath.Join(t.TempDir(), "Copy"), "--template", "copies")
 	mustRun(t, "new", "Another", "--project", "copy")
-	if got := show(t, "L-3"); got.Profile != "personal" {
+	if got := show(t, "TASK-3"); got.Profile != "personal" {
 		t.Fatal(got)
 	}
 }

@@ -7,16 +7,17 @@ type ProjectDefaults struct {
 
 type Project struct {
 	ProjectDefaults
-	Key      string   `json:"key"`
-	Name     string   `json:"name"`
-	Path     string   `json:"path,omitempty"`
-	Color    string   `json:"color,omitempty"`
-	Archived bool     `json:"archived"`
-	Repos    []string `json:"repos"`
+	TaskPrefix string   `json:"task_prefix,omitempty"`
+	Key        string   `json:"key"`
+	Name       string   `json:"name"`
+	Path       string   `json:"path,omitempty"`
+	Color      string   `json:"color,omitempty"`
+	Archived   bool     `json:"archived"`
+	Repos      []string `json:"repos"`
 }
 
 func (t *Tx) Projects() ([]Project, error) {
-	rows, err := t.query(`SELECT p.key,p.name,p.path,p.color,p.archived,p.default_profile,p.default_route,coalesce(r.path,'') FROM projects p
+	rows, err := t.query(`SELECT p.key,p.name,p.path,p.color,p.archived,p.default_profile,p.default_route,p.task_prefix,coalesce(r.path,'') FROM projects p
  LEFT JOIN project_repos r ON r.project=p.key ORDER BY p.name COLLATE NOCASE,p.key,r.path`)
 	if err != nil {
 		return nil, err
@@ -26,7 +27,7 @@ func (t *Tx) Projects() ([]Project, error) {
 	for rows.Next() {
 		var p Project
 		var path string
-		if err := rows.Scan(&p.Key, &p.Name, &p.Path, &p.Color, &p.Archived, &p.Profile, &p.Route, &path); err != nil {
+		if err := rows.Scan(&p.Key, &p.Name, &p.Path, &p.Color, &p.Archived, &p.Profile, &p.Route, &p.TaskPrefix, &path); err != nil {
 			return nil, err
 		}
 		if len(out) == 0 || out[len(out)-1].Key != p.Key {
@@ -42,9 +43,9 @@ func (t *Tx) Projects() ([]Project, error) {
 }
 
 func (t *Tx) SaveProject(p Project) error {
-	_, err := t.exec(`INSERT INTO projects(key,name,path,color,archived,default_profile,default_route) VALUES(?,?,?,?,?,?,?)
+	_, err := t.exec(`INSERT INTO projects(key,name,path,color,archived,default_profile,default_route,task_prefix) VALUES(?,?,?,?,?,?,?,?)
  ON CONFLICT(key) DO UPDATE SET name=excluded.name,path=excluded.path, color=excluded.color, archived=excluded.archived,
- default_profile=excluded.default_profile, default_route=excluded.default_route`, p.Key, p.Name, p.Path, p.Color, p.Archived, p.Profile, p.Route)
+ default_profile=excluded.default_profile, default_route=excluded.default_route, task_prefix=excluded.task_prefix`, p.Key, p.Name, p.Path, p.Color, p.Archived, p.Profile, p.Route, p.TaskPrefix)
 	return err
 }
 func (t *Tx) LinkRepo(key, path string, add bool) error {

@@ -59,30 +59,49 @@ func scanTask(row interface{ Scan(...any) error }) (Task, error) {
 	return t, nil
 }
 
-func (t *Tx) InsertTask(title, ticket, profile string) (Task, error) {
-	var next int64
-	if err := t.queryRow(`SELECT COALESCE(MAX(id), 0) + 1 FROM tasks`).Scan(&next); err != nil {
-		return Task{}, err
+func (t *Tx) nextLocalKey(prefix, ticket string) (string, error) {
+	for {
+		var n int64
+		err := t.queryRow(`INSERT INTO task_counters(prefix,last_number) VALUES(?,1)
+			ON CONFLICT(prefix) DO UPDATE SET last_number=last_number+1 RETURNING last_number`, prefix).Scan(&n)
+		if err != nil {
+			return "", err
+		}
+		key := fmt.Sprintf("%s-%d", prefix, n)
+		if key == ticket {
+			continue
+		}
+		var taken bool
+		if err := t.queryRow(`SELECT EXISTS(SELECT 1 FROM tasks WHERE local_key=? OR upper(ticket)=?)`, key, key).Scan(&taken); err != nil {
+			return "", err
+		}
+		if !taken {
+			return key, nil
+		}
 	}
-	var rank float64
-	if err := t.queryRow(`SELECT COALESCE(MAX(rank), 0) + 1 FROM tasks`).Scan(&rank); err != nil {
-		return Task{}, err
-	}
-	now := fmtTime(t.now)
-	_, err := t.exec(`INSERT INTO tasks (id, local_key, ticket, title, profile, rank, last_activity, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		next, fmt.Sprintf("L-%d", next), nullString(ticket), title, profile, rank, now, now, now)
+}
+
+func (t *Tx) InsertTask(title, ticket, profile, prefix string) (Task, error) {
+	key, err := t.nextLocalKey(prefix, ticket)
 	if err != nil {
 		return Task{}, err
 	}
-	return t.TaskByID(next)
+	now := fmtTime(t.now)
+	var id int64
+	err = t.queryRow(`INSERT INTO tasks (local_key, ticket, title, profile, rank, last_activity, created_at, updated_at)
+ VALUES (?, ?, ?, ?, (SELECT COALESCE(MAX(rank), 0) + 1 FROM tasks), ?, ?, ?) RETURNING id`,
+		key, nullString(ticket), title, profile, now, now, now).Scan(&id)
+	if err != nil {
+		return Task{}, err
+	}
+	return t.TaskByID(id)
 }
 
 func (t *Tx) TaskByID(id int64) (Task, error) {
 	return scanTask(t.queryRow(`SELECT `+taskCols+` FROM tasks WHERE id = ?`, id))
 }
 
-// TaskByRef finds a task by local key, ticket key or number (12 = L-12).
+// TaskByRef finds a task by local key, ticket key or numeric database ID.
 func (t *Tx) TaskByRef(ref string) (Task, error) {
 	ref = strings.TrimSpace(ref)
 	if n, err := strconv.ParseInt(ref, 10, 64); err == nil {
@@ -94,10 +113,6 @@ func (t *Tx) TaskByRef(ref string) (Task, error) {
 		return task, i18n.Errorf("task %s: %w", ref, ErrNotFound)
 	}
 	return task, err
-}
-
-func (t *Tx) TaskByTicket(key string) (Task, error) {
-	return scanTask(t.queryRow(`SELECT `+taskCols+` FROM tasks WHERE upper(ticket) = ?`, strings.ToUpper(key)))
 }
 
 func (t *Tx) ActiveTaskByTitle(title, profile, project string) (Task, error) {

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"go.asvdev.tech/herdr-tq/internal/i18n"
@@ -18,10 +19,13 @@ type Created struct {
 
 // NewTask never creates twice: ticket keys are global, open unticketed titles are scoped to a project and profile.
 func (a *App) NewTask(ctx context.Context, title, ticket, profile string) (Created, error) {
-	return a.NewProjectTask(ctx, title, ticket, profile, "")
+	return a.NewProjectTask(ctx, title, ticket, profile, "", "")
 }
 
-func (a *App) NewProjectTask(ctx context.Context, title, ticket, profile, project string) (Created, error) {
+func (a *App) NewProjectTask(ctx context.Context, title, ticket, profile, project, prefix string) (Created, error) {
+	if prefix != "" && ticket != "" {
+		return Created{}, usage("choose either --prefix or --ticket")
+	}
 	title = strings.TrimSpace(title)
 	ticket = normTicket(ticket)
 	if title == "" && ticket == "" {
@@ -46,6 +50,7 @@ func (a *App) NewProjectTask(ctx context.Context, title, ticket, profile, projec
 				return err
 			}
 			project = p.Key
+			prefix = cmp.Or(prefix, p.TaskPrefix)
 			if profile == "" {
 				profile = p.Profile
 			}
@@ -59,8 +64,17 @@ func (a *App) NewProjectTask(ctx context.Context, title, ticket, profile, projec
 		var existing store.Task
 		var err error
 		if ticket != "" {
-			existing, err = tx.TaskByTicket(ticket)
+			existing, err = tx.TaskByRef(ticket)
+			if err == nil && !strings.EqualFold(existing.Ticket, ticket) {
+				return usage("ticket %s conflicts with an existing local task key", ticket)
+			}
+			// Imported tasks keep a separate local key even if the ticket is unlinked later.
+			prefix = "L"
 		} else {
+			prefix, err = model.TaskPrefix(cmp.Or(prefix, a.cfg.TaskPrefix))
+			if err != nil {
+				return &UsageError{err.Error()}
+			}
 			existing, err = tx.ActiveTaskByTitle(title, profile, project)
 		}
 		if err == nil {
@@ -70,7 +84,7 @@ func (a *App) NewProjectTask(ctx context.Context, title, ticket, profile, projec
 		if !errors.Is(err, store.ErrNotFound) {
 			return err
 		}
-		t, err := tx.InsertTask(title, ticket, profile)
+		t, err := tx.InsertTask(title, ticket, profile, prefix)
 		if err != nil {
 			return err
 		}

@@ -212,7 +212,7 @@ func (e *docEdit) task(doc TaskDoc) error {
 		}
 	}
 	if ticket != t.Ticket && ticket != "" {
-		switch other, err := e.tx.TaskByTicket(ticket); {
+		switch other, err := e.tx.TaskByRef(ticket); {
 		case err == nil && other.ID != t.ID:
 			return usage("ticket: %s is already linked to %s", ticket, other.LocalKey)
 		case err != nil && !errors.Is(err, store.ErrNotFound):

@@ -141,6 +141,9 @@ func TestEditRejects(t *testing.T) {
 			*d = h.doc("PROJ-73")
 			subDoc(d, "a").Route, subDoc(d, "a").Stage = "quick", "Dev"
 		}},
+		{"foreign local key", "already linked", func(h *harness, d *TaskDoc) {
+			d.Ticket = must(h.a.NewTask(h.ctx, "Local", "", ""))(h).Task.Key
+		}},
 		{"foreign ticket", "already linked", func(h *harness, d *TaskDoc) {
 			must(h.a.NewTask(h.ctx, "Y", "PROJ-74", ""))(h)
 			d.Ticket = "PROJ-74"

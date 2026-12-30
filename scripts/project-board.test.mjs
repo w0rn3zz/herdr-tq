@@ -51,6 +51,7 @@ test("the project editor saves a folder with the name and supports clearing it",
   const b = new Board();
   const calls = [];
   b.changeProject = (_, args) => calls.push([...args]);
+  b.projectPrefix = { value: () => "MCP" };
   b.projectTitle = { value: () => "Demo" };
   b.projectFolder = { value: () => "/src/demo" };
   b.picker = { edit: {} };
@@ -59,8 +60,8 @@ test("the project editor saves a folder with the name and supports clearing it",
   b.projectFolder = { value: () => "" };
   b.saveProject();
   assert.deepEqual(calls, [
-    ["init", "--name", "Demo", "--", "/src/demo"],
-    ["rename", "demo", "--clear", "--", "Demo"],
+    ["init", "--prefix", "MCP", "--name", "Demo", "--", "/src/demo"],
+    ["rename", "demo", "--clear", "--prefix", "MCP", "--", "Demo"],
   ]);
 });
 
@@ -99,4 +100,45 @@ test("descriptions stay with the selected local task and omit the repeated title
   await pending;
   assert.equal(b.description, "");
   assert.deepEqual(reads, ["/local/DESCRIPTION.md", "/local/DESCRIPTION.md"]);
+});
+
+test("new tasks use board selection and forward optional prefixes", () => {
+  const b = new Board();
+  const cx = { notify() {} };
+  b.board = { projects: [{ key: "one" }], tasks: [] };
+  const input = () => {
+    let text;
+    return { set_value(value) { text = value; }, value: () => text, focus() {} };
+  };
+  b.newTitle = input();
+  b.newPrefix = input();
+  b.handle = input();
+  const calls = [];
+  b.act = (cx, args, title, done) => {
+    calls.push([...args]);
+    done({ code: 0, body: { task: { key: "MCP-2" } } }, cx);
+  };
+  for (const project of ["one", "", "*"]) {
+    b.project = project;
+    b.newTask(cx);
+    b.newTitle.set_value("Example");
+    if (project !== "*") b.newPrefix.set_value("MCP");
+    b.saveTask(cx);
+    assert.equal(b.sel.key, "MCP-2");
+  }
+  assert.deepEqual(calls, [
+    ["new", "--project", "one", "--prefix", "MCP", "--", "Example"],
+    ["new", "--no-project", "--prefix", "MCP", "--", "Example"],
+    ["new", "--no-project", "--", "Example"],
+  ]);
+  b.projectTitle = input();
+  b.projectTitle.set_value("Example");
+  b.projectFolder = input();
+  b.projectFolder.set_value("");
+  b.projectPrefix = input();
+  b.projectPrefix.set_value("");
+  b.picker = { edit: { key: "one", task_prefix: "MCP" } };
+  b.changeProject = (cx, args) => calls.push([...args]);
+  b.saveProject(cx);
+  assert.deepEqual(calls.at(-1), ["rename", "one", "--prefix", "", "--", "Example"]);
 });

@@ -171,6 +171,9 @@ func (r *runner) projectDetails(ctx context.Context, p store.Project, ps []store
 		return nil
 	}
 	fmt.Fprintln(r.out, p.Name, "("+p.Key+")")
+	if p.TaskPrefix != "" {
+		fmt.Fprintln(r.out, i18n.T("Task prefix: %s", p.TaskPrefix))
+	}
 	if p.Path != "" {
 		fmt.Fprintln(r.out, i18n.T("Folder: %s", p.Path))
 	}
