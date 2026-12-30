@@ -10,12 +10,18 @@ const feature = { id: 2, name: "feature", color: "#348855" };
 
 function fixture() {
   const clicks = new Map();
+  const options = {};
   const cx = { notify() {}, stop_propagation() {}, spawn(fn) { return fn(cx); } };
   // Capture handlers by GPUI element ID without a native window.
   function div() {
     let id;
     const element = new Proxy({
       id(value) { id = value; return element; },
+      flex_none() { this.fixed = true; return element; },
+      max_h(value) { if (id === "tag-options") options.height = value; return element; },
+      overflow_y_scroll() { if (id === "tag-options") options.scroll = true; return element; },
+      on_scroll_wheel(fn) { if (id === "tag-picker-backdrop") options.wheel = fn; return element; },
+      children(rows) { if (id === "tag-options") options.rows = rows; return element; },
       on_click(fn) { clicks.set(id, fn); return element; },
       when(condition, fn) { return condition ? fn(element) : element; },
     }, { get: (target, key) => target[key] ?? (() => element) });
@@ -31,7 +37,38 @@ function fixture() {
   b.board = { tags: [epic, feature], projects: [{ key: "one" }], tasks: [] };
   const render = () => { clicks.clear(); b.tagPicker({}); };
   const click = (id) => clicks.get(id)({}, cx);
-  return { b, cx, clicks, render, click };
+  return { b, cx, clicks, render, click, options };
+}
+
+for (const key of [undefined, "L-1"]) {
+  test(`long label lists keep full rows and support search and toggling in the ${key ? "task" : "filter"} picker`, () => {
+    const { b, cx, clicks, render, click, options } = fixture();
+    b.board.tags = Array.from({ length: 40 }, (_, i) => ({ ...feature, id: i + 1, name: "Label " + (i + 1) }));
+    const last = b.board.tags.at(-1);
+    const task = { key: "L-1", tags: [] };
+    b.board.tasks.push(task);
+    const calls = [];
+    b.changeTags = (_, commands) => calls.push([...commands[0]]);
+    b.openTags(cx, key);
+    render();
+    assert.equal(options.height, 260);
+    assert.equal(options.scroll, true);
+    let stopped = false;
+    options.wheel({}, { stop_propagation() { stopped = true; } });
+    assert.ok(stopped);
+    assert.equal(options.rows.length, 40);
+    assert.ok(options.rows.every((row) => row.fixed === true));
+    click("tag-option-40");
+    if (key) task.tags.push(last);
+    else assert.deepEqual([...b.tagFilter], [last.id]);
+    b.findTag.value = () => " LABEL 40 ";
+    render();
+    assert.equal(options.rows.length, 1);
+    assert.equal(clicks.has("tag-option-1"), false);
+    click("tag-option-40");
+    assert.equal(b.tagFilter.size, 0);
+    assert.deepEqual(calls, key ? [["add", key, "--", last.name], ["remove", key, "--", last.name]] : []);
+  });
 }
 
 test("card clicks and label search compose with project, status and subtask search in both views", () => {
