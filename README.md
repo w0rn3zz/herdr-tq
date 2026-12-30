@@ -206,9 +206,19 @@ and runs `tq setup`. For a local development build, follow the instructions abov
 Update with `tq selfupdate`: it installs the latest release in place of the current binary and reruns
 `tq setup`.
 
-`tq setup` creates `~/.config/tq/config.toml`, installs the board mod into Herdr app and the agent
+`tq setup` creates `~/.config/tq/config.toml`, installs the `tq-board` and `tq-spaces` mods in Herdr app and the agent
 skills, and starts the watcher (a launchd agent on macOS, a systemd user timer on Linux). It is
 idempotent: run it again after an upgrade.
+
+Start Herdr once before setup so it creates `layouts/main.json`. On first install, setup copies
+that layout to `layouts/tq.json` and selects it. Only the Spaces block changes. It uses
+`tq-spaces` for the list and the original `sheet-side` for its context menu. The shipped
+layout and mods stay intact. With Herdr closed, the selection takes effect at next launch.
+
+To go back, run `herdr-app do layout.switch --name main`. Use `--name tq` to switch back to tq.
+Later runs update both mods while keeping the existing `tq.json` and your current selection.
+For development, symlink either mod directory under `~/.config/herdr-app/mods/` to its
+source in `herdr-app/`. Setup skips linked directories. Set `HERDR_APP_HOME` to use another profile.
 
 Then ask your agent to **"set up tq"** — the `tq` skill walks through the config with you: routes,
 post-release checks, IDE, and adapters for your git hosting and deploys. Open the board from the Herdr app
@@ -306,7 +316,7 @@ go test ./...
 sh scripts/demo-seed.sh   # demo registry in ~/.local/share/tq-demo; open "tq: demo board" in Herdr app
 ```
 
-Data: `~/.local/share/tq/tq.db` (`TQ_HOME`), config: `TQ_CONFIG`. The board mod lives in `herdr-app/`,
+Data: `~/.local/share/tq/tq.db` (`TQ_HOME`), config: `TQ_CONFIG`. The Herdr mods live in `herdr-app/`,
 skills in `skills/`; both are embedded into the binary.
 
 ## License

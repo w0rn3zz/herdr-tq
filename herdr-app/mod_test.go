@@ -1,31 +1,29 @@
 package herdrapp
 
 import (
-	"os"
+	"bytes"
 	"os/exec"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 )
 
-// Herdr loads main.js as an ES module, so a syntax error means the board won't open. node --check
-// catches it only for a .mjs file and silently passes a .js one.
+// Use the same module mode as Herdr, independent of Node's .js defaults.
 func TestModSyntax(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
 		t.Skip("no node: cannot check the mod syntax")
 	}
-	src, err := Mod.ReadFile("tq-board/main.js")
-	if err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(t.TempDir(), "main.mjs")
-	if err := os.WriteFile(path, src, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if out, err := exec.Command(node, "--check", path).CombinedOutput(); err != nil {
-		t.Fatalf("main.js does not parse:\n%s", out)
+	for _, name := range []string{"tq-board/main.js", "tq-spaces/main.js", "tq-spaces/spaces.js"} {
+		src, err := Mod.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(node, "--input-type=module", "--check")
+		cmd.Stdin = bytes.NewReader(src)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Errorf("%s does not parse:\n%s", name, out)
+		}
 	}
 }
 
