@@ -7,6 +7,19 @@ import { checking, exec, pickFolder, home, props, theme, settings, notify, watch
 
 // Russian UI texts keyed by the English source string; {0}, {1}… are positional arguments of tr().
 const RU = {
+  "Board menu": "Меню доски",
+  "Archive all": "Архивировать всё",
+  "Archive tasks from Done ({0})?": "Архивировать задачи из Done ({0})?",
+  "Project: {0}": "Проект: {0}",
+  "Labels: {0}": "Метки: {0}",
+  "State: {0}": "Состояние: {0}",
+  "Search: {0}": "Поиск: {0}",
+  "Task archive": "Архив задач",
+  "Search archived tasks": "Поиск по архиву задач",
+  "Restore to Done": "Вернуть в Done",
+  "No archived tasks": "В архиве нет задач",
+  "Could not verify the change after refreshing the board": "После обновления доски не удалось подтвердить изменение",
+  "tq {0}: exit code {1}": "tq {0}: код {1}",
   "Labels": "Метки",
   "Labels for {0}": "Метки задачи {0}",
   "Filter by all selected labels": "Фильтр по всем выбранным меткам",
@@ -380,6 +393,8 @@ export default class Board extends View {
   // gpui takes a placeholder only at creation, so inputs are rebuilt when the language changes. The old ones are
   // not released: Herdr app draws one more frame with them, and a released state fails that render.
   makeInputs() {
+    this.findArchived = InputState.new({ placeholder: tr("Search archived tasks"), value: this.findArchived?.value() ?? "" });
+    this.findArchived.on("change", (_e, cx) => cx.notify());
     this.findTag = InputState.new({ placeholder: tr("Find a label"), value: this.findTag?.value() ?? "" });
     this.findTag.on("change", (_e, cx) => cx.notify());
     this.tagName = InputState.new({ placeholder: tr("Label name"), value: this.tagName?.value() ?? "" });
@@ -470,12 +485,19 @@ export default class Board extends View {
     cx.spawn((cx) => this.refresh(cx));
   }
 
+  async readBoard(flag) {
+    const r = await this.tq(["board", flag]);
+    if (r.code !== 0 || !r.body) throw new Error(r.body?.error?.message || r.stderr || tr("tq board: exit code {0}", r.code));
+    return r.body;
+  }
+
   async refresh(cx) {
+    const generation = this.boardGeneration;
     try {
-      const r = await this.tq(["board", "--all"]);
-      if (r.code !== 0 || !r.body) throw new Error(r.body?.error?.message || r.stderr || tr("tq board: exit code {0}", r.code));
+      const board = await this.readBoard("--all");
+      if (generation !== this.boardGeneration) return;
       const previous = this.linkedSelection && this.task(this.linkedSelection.key);
-      this.board = r.body;
+      this.board = board;
       if (previous && previous.project !== this.task(previous.key)?.project) this.linkedSelection = null;
       this.clearHiddenSelection(cx);
       for (const id of this.tagFilter) {
@@ -491,15 +513,16 @@ export default class Board extends View {
       lang = this.board.language === "ru" ? "ru" : "en";
       if (lang !== was) this.makeInputs();
       this.syncAnswers();
-      if (r.body.data_dir && r.body.data_dir !== this.dataDir) {
-        this.dataDir = r.body.data_dir; // TQ_HOME may have moved the data; follow what tq reports
+      if (board.data_dir && board.data_dir !== this.dataDir) {
+        this.dataDir = board.data_dir; // TQ_HOME may have moved the data; follow what tq reports
         this.watching?.cancel();
         this.watch(cx);
       }
       stageTitles = {};
-      for (const route of Object.values(r.body.routes ?? {})) for (const st of route) if (st.title) stageTitles[st.name] ??= st.title;
+      for (const route of Object.values(board.routes ?? {})) for (const st of route) if (st.title) stageTitles[st.name] ??= st.title;
       this.error = null;
     } catch (e) {
+      if (generation !== this.boardGeneration) return;
       this.error = String(e.message ?? e);
     }
     cx.notify();
@@ -908,9 +931,124 @@ export default class Board extends View {
     }
     if (this.drag && this.pos) root.child(this.ghost(t));
     if (this.modal) root.child(this.modalView(t));
-    if (this.picker) root.child(this.picker.mode === "tags" ? this.tagPicker(t) : this.projectPicker(t));
+    if (this.picker) root.child(this.pickerView(t));
     if (this.startAsk) root.child(this.startAskView(t));
     return root;
+  }
+
+  pickerView(t) {
+    const close = (cx) => this.closePicker(cx);
+    switch (this.picker.mode) {
+      case "tags": return this.tagPicker(t);
+      case "menu": return this.dialog(t, "board-menu", 280, close, [
+        div().font_semibold().child(tr("Board menu")),
+        this.button(t, "open-archive", tr("Task archive"), "", (cx) => {
+          this.findArchived.set_value("");
+          const picker = this.picker = { mode: "archive" };
+          this.findArchived.focus();
+          cx.notify();
+          return this.later(cx, (cx) => this.loadArchive(cx, picker));
+        }),
+      ]);
+      case "archive": return this.archiveView(t, close);
+      case "confirmArchive": return this.archiveConfirmation(t, close);
+      default: return this.projectPicker(t);
+    }
+  }
+
+  archiveButton(t, items) {
+    const color = items.length ? t.muted : t.dim;
+    return v_flex().id("archive-all").size(26).flex_none().items_center().justify_center().rounded(6)
+      .tooltip(tr("Archive all"))
+      .child(div().w(16).h(4).rounded(1).border_1().border_color(color))
+      .child(v_flex().w(14).h(10).pt(2).items_center().border_1().border_color(color)
+        .child(div().w(6).h(1).bg(color)))
+      .when(!items.length, (el) => el.opacity(0.45))
+      .when(items.length > 0, (el) => el.cursor_pointer().hover((s) => s.bg(t.surface))
+        .on_click((_e, cx) => {
+          cx.stop_propagation();
+          const scope = [tr("Project: {0}", this.projectName(this.currentProject()))];
+          const tags = this.board.tags?.filter((tag) => this.tagFilter.has(tag.id)) ?? [];
+          if (tags.length) scope.push(tr("Labels: {0}", tags.map((tag) => tag.name).join(", ")));
+          if (this.filter) scope.push(tr("State: {0}", this.board.label_titles?.[this.filter] ?? this.filter));
+          if (this.query) scope.push(tr("Search: {0}", this.search.value().trim()));
+          this.picker = { mode: "confirmArchive", keys: items.map((task) => task.key), scope };
+          cx.notify();
+        }));
+  }
+
+  archiveConfirmation(t, close) {
+    const { keys, scope } = this.picker;
+    return this.dialog(t, "confirm-archive", 440, close, [
+      div().font_semibold().child(tr("Archive tasks from Done ({0})?", keys.length)),
+      v_flex().id("archive-scope").min_h(0).overflow_y_scrollbar().gap(4)
+        .children(scope.map((line) => div().flex_none().whitespace_normal().child(line))),
+      h_flex().flex_none().gap(8).justify_end()
+        .child(this.button(t, "archive-cancel", tr("Cancel"), "", close))
+        .child(this.button(t, "archive-ok", tr("Archive all"), "primary", (cx) => this.changeArchive(cx, keys))),
+    ]);
+  }
+
+  async loadArchive(cx, picker) {
+    try {
+      picker.tasks = (await this.readBoard("--archived")).tasks;
+    } catch (e) {
+      picker.error = String(e.message ?? e);
+      if (!picker.sent) await this.refresh(cx);
+    }
+    cx.notify();
+  }
+
+  archiveView(t, close) {
+    const { tasks, error } = this.picker;
+    const q = this.findArchived.value().trim().toLowerCase();
+    const rows = (tasks ?? []).filter((task) => !q || found(q, task.key, task.title, task.ticket, this.projectName(task.project || "*")))
+      .map((task) => h_flex().flex_none().items_center().gap(8)
+        .child(v_flex().flex_1().min_w(0).gap(2)
+          .child(div().truncate().child(task.key + " · " + task.title))
+          .child(div().truncate().text_size(11).text_color(t.muted).child(this.projectName(task.project || "*"))))
+        .child(this.button(t, "restore-" + task.key, tr("Restore to Done"), "", (cx) => this.changeArchive(cx, [task.key]))));
+    if (!rows.length) rows.push(div().text_color(error ? t.blocked : t.muted)
+      .child(error || (!tasks ? tr("Loading…") : tasks.length ? tr("Nothing found") : tr("No archived tasks"))));
+    return this.dialog(t, "task-archive", 560, close, [
+      div().font_semibold().child(tr("Task archive")),
+      this.input(t, this.findArchived),
+      v_flex().id("archive-list").min_h(0).max_h(340).overflow_y_scrollbar().gap(8).children(rows),
+      h_flex().justify_end().child(this.button(t, "archive-close", tr("Close"), "", close)),
+    ]).on_scroll_wheel((_e, cx) => cx.stop_propagation());
+  }
+
+  changeArchive(cx, keys) {
+    const picker = this.picker;
+    if (!picker || picker.sent) return;
+    picker.sent = true;
+    const restore = picker.mode === "archive";
+    const command = restore ? "restore" : "archive";
+    return this.later(cx, async (cx) => {
+      let error;
+      try {
+        const r = await this.tq([command, ...keys, "--json"]);
+        if (r.code !== 0) error = r.body?.error?.message || r.stderr || tr("tq {0}: exit code {1}", command, r.code);
+      } catch (e) {
+        error = String(e.message ?? e);
+      }
+      // A watch refresh started before the command must not overwrite the verified board.
+      this.boardGeneration = {};
+      await this.refresh(cx);
+      if (restore) await this.loadArchive(cx, picker);
+      picker.sent = false;
+      if (!restore || picker.error) this.closePicker(cx);
+      error ||= this.error || picker.error;
+      if (!error) {
+        const visible = new Map(this.board.tasks.map((task) => [task.key, task.status]));
+        const verified = restore
+          ? visible.get(keys[0]) === "done" && !picker.tasks.some((task) => task.key === keys[0])
+          : keys.every((key) => !visible.has(key));
+        if (!verified) error = tr("Could not verify the change after refreshing the board");
+      }
+      if (error) notify({ title: "tq", body: error, level: "error" });
+      cx.notify();
+    });
   }
 
   projects() {
@@ -1276,7 +1414,11 @@ export default class Board extends View {
     }
     const filters = this.labels(t).map(([id, color]) => [id, capital(this.board?.label_titles?.[id] ?? id), color]);
     return h_flex().px(16).h(48).flex_none().gap(12).items_center().border_b(1).border_color(t.border).bg(t.chrome)
-      .child(div().text_size(15).font_semibold().child("tq"))
+      .child(div().id("board-menu-button").text_size(15).font_semibold().child("tq ▾").tooltip(tr("Board menu"))
+        .when(Boolean(this.board), (el) => el.cursor_pointer().on_click((_e, cx) => {
+          this.picker = { mode: "menu" };
+          cx.notify();
+        })))
       .when(Boolean(this.board) && !this.demo, (el) => el
         .child(this.projectButton(t, "projects", this.currentProject(), (cx) => this.openPicker(cx, "filter"))))
       .child(h_flex().p(2).gap(2).rounded(8).bg(t.surface).border_1().border_color(t.border).children(tabs.map(([id, label]) =>
@@ -1415,7 +1557,8 @@ export default class Board extends View {
       return this.dropZone(column, zone, t)
         .child(h_flex().px(12).h(40).flex_none().gap(8).items_center()
           .child(div().font_semibold().child(col.title))
-          .child(div().text_color(t.dim).child(String(items.length))))
+          .child(div().text_color(t.dim).child(String(items.length)))
+          .when(col.status === "done", (el) => el.child(div().flex_1()).child(this.archiveButton(t, items))))
         .child(v_flex().id(`list-${col.status}`).flex_1().min_h(0).px(8).pb(8).gap(8).overflow_y_scrollbar()
           .children(items.map((task) => this.taskCard(t, task, hits.get(task)))));
     }));
