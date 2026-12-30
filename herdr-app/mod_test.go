@@ -154,3 +154,98 @@ assert.equal(list.bindings.bySpace.has("planner"), false);
 		t.Fatalf("space bindings: %v\n%s", err, out)
 	}
 }
+
+func TestGlobalSpace(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("no node: cannot test the pinned space")
+	}
+	imports := regexp.MustCompile(`(?m)^import .*;`)
+	var script strings.Builder
+	for _, name := range []string{"bindings.js", "spaces.js", "main.js"} {
+		src, err := Mod.ReadFile("tq-spaces/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		script.Write(imports.ReplaceAll(src, nil))
+	}
+	script.WriteString(`
+import assert from "node:assert/strict";
+const layoutOptions = () => ({});
+const checking = () => true, home = () => "/home", panes = () => [];
+let ready = true;
+const machines = () => [{ name: null, layout: ready ? "ready" : "loading" }];
+const stored = new Map();
+const localStorage = { getItem: k => stored.get(k), setItem: (k,v) => stored.set(k,v) };
+const user = { id: "user", name: "TQ" }, task = { id: "task" }, other = { id: "other" };
+let live = [user, task, other], snapshot = live, pending, created = 0;
+const spaces = () => snapshot;
+const cx = { spawn(fn) { pending = fn(cx); }, notify() {} };
+const calls = [];
+const run = (...args) => calls.push(args);
+const notify = n => assert.fail(n.body);
+async function exec(bin, args) {
+  assert.equal(bin, "herdr-app");
+  if (args[0] === "ls") return { code: 0, stdout: JSON.stringify({spaces: live}) };
+  assert.deepEqual(args, ["do", "space.new", "--name", "TQ", "--folder", "/home"]);
+  const space = "global" + ++created;
+  live = [...live, {id: space, name: "TQ"}];
+  return { code: 0, stdout: JSON.stringify({space}) };
+}
+function start() {
+  const view = new TQSpaces();
+  view.spaces = new SpaceList(cx, true);
+  return view;
+}
+let view = start();
+view.openGlobal(cx);
+view.openGlobal(cx);
+await pending;
+assert.equal(created, 1);
+view.openGlobal(cx);
+await pending;
+assert.deepEqual(calls.pop(), ["space.select", {id: "global1"}]);
+snapshot = live;
+view = start();
+const list = view.spaces;
+assert.equal(list.globalID, "global1");
+list.bindings.projects = [{key: "one"}];
+list.bindings.bySpace.set("task", {project:"one"});
+list.bindings.bySpace.set("global1", {project:"one"});
+list.row = list.compact = r => r.w.id;
+for (const [key, expected] of [["", ["user","task","other"]], ["*", ["user","other"]], ["one", ["task"]]]) {
+  list.bindings.project = key;
+  view.openGlobal(cx);
+  assert.deepEqual(calls.pop(), ["space.select", {id: "global1"}]);
+  assert.equal(list.bindings.project, key);
+  const ordinary = list.ordinary(snapshot);
+  assert.equal(list.bindings.counts(ordinary).get(key), expected.length);
+  for (const narrow of [false,true]) assert.deepEqual(list.grouped({}, narrow, ordinary, [], {}), expected);
+}
+const pin = live.at(-1);
+snapshot = [pin, user, other, task];
+user.folder = "main";
+task.folder = "branch";
+list.git['[null,"main"]'] = {repo:"repo"};
+list.git['[null,"branch"]'] = {repo:"repo", linked:true};
+list.ordered(list.ordinary(snapshot), []);
+assert.deepEqual(calls, [["space.move", {id:"task", index:3}]]);
+snapshot = live = [user];
+view = start();
+assert.equal(created, 1);
+ready = false;
+view.openGlobal(cx);
+assert.equal(created, 1);
+ready = true;
+view.openGlobal(cx);
+view.openGlobal(cx);
+await pending;
+assert.equal(created, 2);
+assert.deepEqual(view.spaces.ordinary(live), [user]);
+`)
+	cmd := exec.Command(node, "--input-type=module")
+	cmd.Stdin = strings.NewReader("class View {}\n" + script.String())
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("global space: %v\n%s", err, out)
+	}
+}

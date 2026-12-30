@@ -1,7 +1,7 @@
 import { ProjectFilter } from "./project-filter.js";
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
-import { checking, keys, layout, run, spaces, theme, window } from "herdr";
+import { checking, exec, home, keys, layout, machines, notify, run, spaces, theme, window } from "herdr";
 import { SpaceList } from "./spaces.js";
 
 function formatShortcut(keys, mac) {
@@ -81,6 +81,51 @@ export default class TQSpaces extends View {
     this.projectFilter?.close();
   }
 
+  openGlobal(cx) {
+    if (this.opening) return;
+    const id = this.spaces.globalID;
+    if (spaces().some(s => s.id === id)) return run("space.select", { id });
+    if (!machines().some(m => m.name === null && m.layout === "ready")) return;
+    this.opening = true;
+    cx.notify();
+    cx.spawn(async cx => {
+      try {
+        const ask = async args => {
+          const result = await exec("herdr-app", args);
+          if (result.code !== 0) throw new Error(result.stderr || result.stdout);
+          return JSON.parse(result.stdout);
+        };
+        // The view can lag behind a previous creation or a restored layout.
+        if (id && (await ask(["ls"])).spaces.some(s => s.id === id)) {
+          run("space.select", { id });
+          return;
+        }
+        // run("space.new") returns no ID. Only the command response identifies our space.
+        const { space } = await ask(["do", "space.new", "--name", "TQ", "--folder", home()]);
+        if (typeof space !== "string" || !space) throw new Error("space.new");
+        this.spaces.globalID = space;
+        localStorage.setItem("tq.globalSpace", space);
+      } catch (error) {
+        notify({ title: "TQ", body: String(error.message), level: "error" });
+      } finally {
+        this.opening = false;
+        cx.notify();
+      }
+    });
+  }
+
+  globalRow(t, narrow, space) {
+    return h_flex().id("tq-global").flex_none().h(28).mx(narrow ? 0 : 8).mt(4).px(narrow ? 0 : 8)
+      .items_center().rounded(6).cursor_pointer().font_medium().text_color(t.foreground)
+      .when(narrow, el => el.justify_center())
+      .when(Boolean(space?.active), el => el.bg(t.selected))
+      .hover(s => s.bg(t.hover))
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => this.openGlobal(cx))
+      .when(Boolean(space), el => el.on_mouse_down("right", () => this.spaces.menu(space)))
+      .child(this.opening ? "TQ …" : "TQ");
+  }
+
   pickProject(key, cx) {
     this.choosing = false;
     if (this.spaces.bindings.project !== key) {
@@ -153,7 +198,9 @@ export default class TQSpaces extends View {
   spaceList(t, narrow, mac, width) {
     const searchRow = mac && !narrow && !window()?.fullscreen;
     const allSpaces = spaces();
-    const spaceRows = this.spaces.rows(t, narrow, allSpaces);
+    const global = allSpaces.find(s => s.id === this.spaces.globalID);
+    const ordinary = this.spaces.ordinary(allSpaces);
+    const spaceRows = this.spaces.rows(t, narrow, ordinary);
     const active = allSpaces.find(s => s.active)?.id;
     if (active !== this.revealed || this.spaces.activeAt !== this.revealedAt || this.narrow !== narrow) {
       this.revealed = active;
@@ -166,7 +213,8 @@ export default class TQSpaces extends View {
         if (e.pressed_button !== "left") this.cancelSpaceDrag(cx);
       })
       .when(searchRow, el => el.child(h_flex().flex_none().px(8).child(this.search(t, mac, width))))
-      .child(this.projectPicker(t, narrow, allSpaces))
+      .child(this.projectPicker(t, narrow, ordinary))
+      .child(this.globalRow(t, narrow, global))
       .child(this.heading(t, narrow ? "" : "Spaces").mt(1).mx(narrow ? 0 : 8)
         .when(narrow, el => el.justify_center().px(0))
         .child(this.button(t, "sheet-new-space", "plus", "New space", () => run("space.new"))))
