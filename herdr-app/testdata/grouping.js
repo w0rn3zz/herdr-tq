@@ -42,7 +42,7 @@ function start() {
   view.init({}, cx);
   view.spaces.persist = true;
   Object.assign(view.spaces.bindings, {
-    bySpace: indexTasks(tasks), checkedSpaces: new Set(open.map(s => s.id)),
+    ...indexTasks(tasks), checkedSpaces: new Set(open.map(s => s.id)),
     plannerTitle: "Planner", projects: [{ key: "one", name: "One" }],
   });
   view.spaces.git['[null,"ordinary"]'] = { repo: "repo", name: "Same", branch: "main" };
@@ -125,7 +125,15 @@ await pending;
 list.ordered(open, []);
 assert.deepEqual(commands, [], "a failed refresh must leave moves blocked");
 
-result = snapshot([{ key: "C", subtasks: [{ suffix: "late", space: linked.id }] }]);
+const starting = { mode: "tab", status: "running", terminal: "" };
+result = snapshot([{ key: "C", subtasks: [{ suffix: "late", run: starting }] }]);
+list.bindings.refresh(refreshCx);
+await pending;
+list.ordered(open, []);
+assert.deepEqual(commands, [], "a successful snapshot before bindRun must not move the agent");
+
+const bound = { suffix: "late", space: linked.id, run: { ...starting, terminal: "t1" } };
+result = snapshot([{ key: "C", subtasks: [bound] }]);
 list.bindings.refresh(refreshCx);
 await pending;
 assert.equal(list.ordered(open, [])[2].binding.key, "C");
@@ -140,3 +148,22 @@ await pending;
 assert.equal(notifications, 1, "unchanged bindings must still wake the list for a new ordinary Space");
 list.ordered(open, []);
 assert.deepEqual(commands, [["space.move", { id: "plain", index: 2 }]]);
+
+commands.length = 0;
+open[2] = { ...linked, id: "another" };
+const retry = { suffix: "retry", space: "previous", run: starting };
+result = snapshot([{ key: "C", subtasks: [bound, retry] }]);
+list.bindings.refresh(refreshCx);
+await pending;
+list.ordered(open, []);
+assert.deepEqual(commands, [], "a stale Space ID does not rule out a replacement Space");
+
+retry.run = { ...starting, status: "failed" };
+const background = { suffix: "watch", run: { ...starting, mode: "background" } };
+result = snapshot([{ key: "C", subtasks: [bound, retry, background] }]);
+notifications = 0;
+list.bindings.refresh(refreshCx);
+await pending;
+assert.equal(notifications, 1, "ending a launch must wake the list even without a binding change");
+list.ordered(open, []);
+assert.deepEqual(commands, [["space.move", { id: "another", index: 2 }]]);

@@ -2,14 +2,18 @@ import { exec, home, readTextFile, spaces } from "herdr";
 
 function indexTasks(tasks) {
   const bySpace = new Map();
+  let launching = false;
   for (const task of tasks) {
     const { key, title, project = "" } = task;
     if (task.session_space) bySpace.set(task.session_space, { key, title, project, role: "planner" });
     for (const sub of task.subtasks ?? []) {
+      // Herdr can show a new Space before bindRun commits its ID and terminal together.
+      const run = sub.run;
+      if (run?.mode === "tab" && run.status === "running" && !run.terminal) launching = true;
       if (sub.space) bySpace.set(sub.space, { key, title, project, role: "subtask", suffix: sub.suffix });
     }
   }
-  return bySpace;
+  return { bySpace, launching };
 }
 
 export class TaskBindings {
@@ -61,16 +65,17 @@ export class TaskBindings {
         const result = await exec(bin, ["board", "--all"], { timeout: 15000 });
         if (result.code !== 0) return;
         const board = JSON.parse(result.stdout);
-        const bySpace = indexTasks(board.tasks);
+        const { bySpace, launching } = indexTasks(board.tasks);
         const projects = (board.projects ?? []).filter(p => !p.archived);
-        const signature = JSON.stringify([[...bySpace], projects, board.project_titles, board.planner_title]);
+        const signature = JSON.stringify([[...bySpace], launching, projects, board.project_titles, board.planner_title]);
         this.marker = board.data_dir === this.dataDir ? marker : undefined;
         this.dataDir = board.data_dir || this.dataDir;
-        this.nextLoad = Date.now() + 60000;
+        this.nextLoad = launching ? 0 : Date.now() + 60000;
         this.checkedSpaces = new Set(ids);
         if (!hasNewSpaces && signature === this.signature) return;
         this.signature = signature;
         this.bySpace = bySpace;
+        this.launching = launching;
         this.projects = projects;
         this.plannerTitle = board.planner_title ?? "Planner";
         this.titles = board.project_titles ?? {};
