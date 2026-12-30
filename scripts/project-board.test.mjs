@@ -102,43 +102,50 @@ test("descriptions stay with the selected local task and omit the repeated title
   assert.deepEqual(reads, ["/local/DESCRIPTION.md", "/local/DESCRIPTION.md"]);
 });
 
-test("new tasks use board selection and forward optional prefixes", () => {
-  const b = new Board();
-  const cx = { notify() {} };
-  b.board = { projects: [{ key: "one" }], tasks: [] };
-  const input = () => {
-    let text;
-    return { set_value(value) { text = value; }, value: () => text, focus() {} };
-  };
-  b.newTitle = input();
-  b.newPrefix = input();
-  b.handle = input();
-  const calls = [];
-  b.act = (cx, args, title, done) => {
-    calls.push([...args]);
-    done({ code: 0, body: { task: { key: "MCP-2" } } }, cx);
-  };
-  for (const project of ["one", "", "*"]) {
-    b.project = project;
-    b.newTask(cx);
-    b.newTitle.set_value("Example");
-    if (project !== "*") b.newPrefix.set_value("MCP");
-    b.saveTask(cx);
-    assert.equal(b.sel.key, "MCP-2");
+test("both tabs keep the project picker without a new task button", () => {
+  const clicks = new Map();
+  function div() {
+    let id;
+    const element = new Proxy({
+      id(value) { id = value; return element; },
+      on_click(fn) { clicks.set(id, fn); return element; },
+      when(condition, fn) { return condition ? fn(element) : element; },
+    }, { get: (target, key) => target[key] ?? (() => element) });
+    return element;
   }
-  assert.deepEqual(calls, [
-    ["new", "--project", "one", "--prefix", "MCP", "--", "Example"],
-    ["new", "--no-project", "--prefix", "MCP", "--", "Example"],
-    ["new", "--no-project", "--", "Example"],
-  ]);
-  b.projectTitle = input();
-  b.projectTitle.set_value("Example");
-  b.projectFolder = input();
-  b.projectFolder.set_value("");
-  b.projectPrefix = input();
-  b.projectPrefix.set_value("");
+  const BoardWithUI = runInNewContext(source.replace(/^import .*$/gm, "").replace("export default ", "") + "\nBoard",
+    { View: class {}, div, h_flex: div });
+  const b = new BoardWithUI();
+  b.board = { projects: [{ key: "one" }], tasks: [] };
+  b.project = "one";
+  b.busy = new Set();
+  b.tagFilter = new Set();
+  b.input = div;
+  b.saveUi = () => {};
+  const calls = [];
+  b.openPicker = (_, mode) => calls.push(mode);
+  const cx = { notify() {}, stop_propagation() {} };
+  b.view = "tasks";
+  for (const next of ["lanes", "tasks"]) {
+    clicks.clear();
+    b.header({});
+    assert.equal(clicks.has("add-task"), false);
+    clicks.get("projects")({}, cx);
+    clicks.get("view-" + next)({}, cx);
+    assert.equal(b.view, next);
+    assert.equal(b.currentProject(), "one");
+  }
+  assert.deepEqual(calls, ["filter", "filter"]);
+});
+
+test("the project editor can clear a task prefix", () => {
+  const b = new Board();
+  b.projectTitle = { value: () => "Example" };
+  b.projectFolder = { value: () => "" };
+  b.projectPrefix = { value: () => "" };
   b.picker = { edit: { key: "one", task_prefix: "MCP" } };
-  b.changeProject = (cx, args) => calls.push([...args]);
-  b.saveProject(cx);
-  assert.deepEqual(calls.at(-1), ["rename", "one", "--prefix", "", "--", "Example"]);
+  const calls = [];
+  b.changeProject = (_, args) => calls.push([...args]);
+  b.saveProject();
+  assert.deepEqual(calls, [["rename", "one", "--prefix", "", "--", "Example"]]);
 });

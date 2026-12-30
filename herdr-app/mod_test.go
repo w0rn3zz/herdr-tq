@@ -225,16 +225,17 @@ view = start();
 const list = view.spaces;
 assert.equal(list.globalID, "global1");
 list.bindings.projects = [{key: "one"}];
-list.bindings.bySpace.set("task", {project:"one"});
+list.bindings.bySpace.set("task", {project:"one", key:"A"});
 list.bindings.bySpace.set("global1", {project:"one"});
-list.row = list.compact = r => r.w.id;
-for (const [key, expected] of [["", ["user","task","other"]], ["*", ["user","other"]], ["one", ["task"]]]) {
+list.taskHeader = group => group.key;
+list.taskSpace = list.row = list.compact = r => r.w.id;
+for (const [key, count, expected] of [["", 3, ["user","A","task","other"]], ["*", 2, ["user","other"]], ["one", 1, ["A","task"]]]) {
   list.bindings.project = key;
   view.openGlobal(cx);
   assert.deepEqual(calls.pop(), ["space.select", {id: "global1"}]);
   assert.equal(list.bindings.project, key);
   const ordinary = list.ordinary(snapshot);
-  assert.equal(list.bindings.counts(ordinary).get(key), expected.length);
+  assert.equal(list.bindings.counts(ordinary).get(key), count);
   for (const narrow of [false,true]) assert.deepEqual(list.grouped({}, narrow, ordinary, [], {}), expected);
 }
 const pin = live.at(-1);
@@ -258,6 +259,10 @@ user.folder = "main";
 task.folder = "branch";
 list.git['[null,"main"]'] = {repo:"repo"};
 list.git['[null,"branch"]'] = {repo:"repo", linked:true};
+list.bindings.checkedSpaces = new Set(snapshot.map(s => s.id));
+list.ordered(list.ordinary(snapshot), []);
+assert.deepEqual(calls, []);
+list.bindings.bySpace.delete("task");
 list.ordered(list.ordinary(snapshot), []);
 assert.deepEqual(calls, [["space.move", {id:"task", index:3}]]);
 snapshot = live = [user];
