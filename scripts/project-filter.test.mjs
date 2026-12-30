@@ -18,7 +18,7 @@ function fixture() {
   const snapshot = {
     data_dir: data, projects: [{ key: "one" }, { key: "two" }, { key: "old", archived: true }],
     tasks: [
-      { key: "A", project: "one", session_space: "planner", subtasks: [{ space: "dev" }, { space: "closed" }] },
+      { key: "A", project: "one", session_space: "planner", subtasks: [{ space: "dev", suffix: "code" }, { space: "closed" }] },
       { key: "B", session_space: "loose" }, { key: "C", project: "two", session_space: "other" },
     ],
   };
@@ -31,13 +31,16 @@ function fixture() {
       }
     }
   }
+  let now = 100;
   const host = {
+    Date: { now: () => now },
     View: class {}, ScrollHandle: { new: () => ({}) }, checking: () => false,
     props: () => ({}), home: () => "/home", spaces: () => live, panes: () => [],
     layoutOptions: () => ({}), run: (...args) => stats.actions.push(args),
     hc: async () => ({ code: 1 }),
     readTextFile: async path => files.get(path) ?? null,
     async writeTextFile(path, text, expected) {
+      if (host.beforeWrite) await host.beforeWrite(path, text);
       if ((files.get(path) ?? null) !== expected) throw Error("stale");
       if (path === file) stats.writes++;
       files.set(path, text);
@@ -52,7 +55,7 @@ function fixture() {
     },
     async exec(_bin, args) {
       stats.commands++;
-      assert.deepEqual([...args], ["board", "--all"]);
+      assert.deepEqual([...args].slice(-2), ["board", "--all"]);
       return { code: 0, stdout: JSON.stringify(snapshot) };
     },
   };
@@ -81,7 +84,13 @@ function fixture() {
       rows(narrow = false) { return [...list.grouped({}, narrow, live, [], {})]; },
     };
   }
-  return { files, signal, live, snapshot, stats, open };
+  function demo() {
+    host.props = () => ({ demo: true });
+    const board = start("board", ["project-filter", "main"], "Board");
+    host.props = () => ({});
+    return board;
+  }
+  return { files, signal, live, snapshot, stats, open, demo, host, tick() { now++; } };
 }
 
 test("both mods migrate once, filter by Herdr ID, preserve board settings and restore on restart", async () => {
@@ -135,7 +144,7 @@ test("both mods migrate once, filter by Herdr ID, preserve board settings and re
   restored.board.saveUi(restored.board.cx);
   await flush();
   assert.deepEqual(JSON.parse(files.get(ui)), { view: "lanes", fullCols: true });
-  assert.deepEqual(JSON.parse(files.get(file)), { project: "two" });
+  assert.equal(JSON.parse(files.get(file)).project, "two");
 });
 
 test("rapid switches coalesce writes without feedback, board reloads or extra redraws", async t => {
@@ -172,4 +181,66 @@ test("rapid switches coalesce writes without feedback, board reloads or extra re
   assert.equal(board.cx.redraws, 1002);
   assert.equal(side.cx.redraws, 1002);
   assert.deepEqual(stats.actions, []);
+});
+
+for (const first of ["board", "spaces"]) {
+  for (const delayed of [false, true]) {
+    test(`last click wins when ${first} starts first and its write finishes ${delayed ? "last" : "first"}`, async () => {
+      const { files, open, host, tick, stats } = fixture();
+      files.set(file, JSON.stringify({ project: "two" }));
+      const { board, side, pick, bindings } = open();
+      await flush();
+      const choose = { board: pick, spaces: key => side.pickProject(key, side.cx) };
+      let release;
+      const gate = new Promise(done => { release = done; });
+      host.beforeWrite = (_, text) => delayed && JSON.parse(text).project === "one" ? gate : undefined;
+      choose[first]("one");
+      if (delayed) tick();
+      choose[first === "board" ? "spaces" : "board"]("*");
+      await flush();
+      release();
+      await flush();
+      assert.equal(JSON.parse(files.get(file)).project, "*");
+      assert.equal(board.currentProject(), "*");
+      assert.equal(bindings.currentProject(), "*");
+      assert.equal(stats.commands, 2);
+      assert.equal(stats.writes, delayed ? 1 : 2);
+    });
+  }
+}
+
+test("external selection closes hidden task and subtask panels without writing back", async () => {
+  const { open, stats } = fixture();
+  const { board, side } = open();
+  await flush();
+  board.taskPanel = () => "task";
+  board.subPanel = () => "subtask";
+  for (const suffix of [undefined, "code"]) {
+    board.select(board.cx, { key: "A", suffix });
+    assert.equal(board.panel(), suffix ? "subtask" : "task");
+    side.pickProject("two", side.cx);
+    await flush();
+    assert.equal(board.panel(), null);
+    assert.equal(board.sel, null);
+    side.pickProject("one", side.cx);
+    await flush();
+  }
+  assert.equal(stats.writes, 5);
+});
+
+test("demo view changes before migration preserve the legacy project", async () => {
+  const { files, demo, open } = fixture();
+  const preview = demo();
+  await flush();
+  preview.view = "tasks";
+  preview.saveUi(preview.cx);
+  await flush();
+  await preview.close();
+  assert.equal(files.has(file), false);
+  assert.equal(JSON.parse(files.get(ui)).project, "one");
+  const { board, bindings } = open();
+  await flush();
+  assert.equal(board.view, "tasks");
+  assert.equal(board.currentProject(), "one");
+  assert.equal(bindings.currentProject(), "one");
 });

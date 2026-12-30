@@ -1,6 +1,6 @@
 import { home, readTextFile, writeTextFile, watchFolder } from "herdr";
 
-const encode = project => JSON.stringify({ project }) + "\n";
+const encode = (project, selectedAt) => JSON.stringify({ project, selectedAt }) + "\n";
 
 export class ProjectFilter {
   constructor(cx, apply) {
@@ -46,29 +46,45 @@ export class ProjectFilter {
         try { await writeTextFile(this.file, text, null); }
         catch { text = await readTextFile(this.file); }
       }
-      const key = JSON.parse(text)?.project;
-      if (!this.closed && revision === this.revision && typeof key === "string") this.apply(key, cx);
+      const { project: key, selectedAt } = JSON.parse(text) ?? {};
+      if (!this.closed && revision === this.revision && typeof key === "string") {
+        this.ready = true;
+        this.lastSelection = Number.isFinite(selectedAt) ? selectedAt : 0;
+        this.apply(key, cx);
+      }
     } catch { /* Keep the last selection through incomplete or unreadable files. */ }
   }
 
   save(key, cx) {
     this.revision++;
-    this.next = key;
+    // Order clicks before asynchronous reads and writes can reorder their completion.
+    const clock = globalThis.performance;
+    const now = clock?.timeOrigin ? clock.timeOrigin + clock.now() : Date.now();
+    this.next = { key, selectedAt: Math.max(now, (this.lastSelection ?? 0) + 0.001) };
     if (this.writing) return;
     this.writing = true;
     cx.spawn(async cx => {
       try {
-        while (this.next !== undefined) {
-          const previous = await readTextFile(this.file);
-          const text = encode(this.next);
-          this.next = undefined;
-          if (previous !== text) {
-            try { await writeTextFile(this.file, text, previous); }
-            catch { if (this.next === undefined) break; }
+        let previous = await readTextFile(this.file);
+        while (this.next) {
+          const choice = this.next;
+          let saved;
+          try { saved = JSON.parse(previous); } catch { /* Replace invalid JSON on explicit selection. */ }
+          const text = encode(choice.key, choice.selectedAt);
+          if (saved?.selectedAt > choice.selectedAt || previous === text) break;
+          try {
+            await writeTextFile(this.file, text, previous);
+            if (choice === this.next) break;
+            previous = text;
+          } catch {
+            const current = await readTextFile(this.file);
+            if (current === previous && choice === this.next) break;
+            previous = current;
           }
         }
       } catch { /* The configuration directory may be unavailable. */ }
       finally {
+        this.next = undefined;
         this.writing = false;
         await this.read(cx);
       }

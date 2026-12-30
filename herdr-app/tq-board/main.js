@@ -364,6 +364,7 @@ export default class Board extends View {
       this.projectFilter = new ProjectFilter(cx, (key, cx) => {
         if (this.project === key) return;
         this.project = key;
+        this.clearHiddenSelection(cx);
         cx.notify();
       });
     }
@@ -422,15 +423,24 @@ export default class Board extends View {
   }
 
   saveUi(cx) {
-    const text = JSON.stringify({ view: this.view, fullCols: this.fullCols }) + "\n";
+    const ui = { view: this.view, fullCols: this.fullCols };
     cx.spawn(async () => {
-      try {
-        await writeTextFile(this.uiFile, text, this.uiText);
-      } catch {
-        // another open board changed the file; write over its version
-        await writeTextFile(this.uiFile, text, await readTextFile(this.uiFile)).catch(() => {});
+      let previous = this.uiText;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        // The demo and boards still loading the filter must leave migration possible.
+        let project;
+        if (!this.projectFilter?.ready) {
+          try { project = JSON.parse(previous)?.project; } catch { /* Ignore broken settings. */ }
+        }
+        const text = JSON.stringify({ ...ui, project }) + "\n";
+        try {
+          await writeTextFile(this.uiFile, text, previous);
+          this.uiText = text;
+          return;
+        } catch {
+          previous = await readTextFile(this.uiFile).catch(() => null);
+        }
       }
-      this.uiText = text;
     });
   }
 
@@ -466,6 +476,7 @@ export default class Board extends View {
       const r = await this.tq(["board", "--all"]);
       if (r.code !== 0 || !r.body) throw new Error(r.body?.error?.message || r.stderr || tr("tq board: exit code {0}", r.code));
       this.board = r.body;
+      this.clearHiddenSelection(cx);
       for (const id of this.tagFilter) {
         if (!this.board.tags?.some((tag) => tag.id === id)) this.tagFilter.delete(id);
       }
@@ -611,6 +622,12 @@ export default class Board extends View {
       this.description = lines.join("\n").trim();
       cx.notify();
     });
+  }
+
+  clearHiddenSelection(cx) {
+    if (!this.sel || !this.board) return;
+    const project = this.currentProject();
+    if (project && (this.task(this.sel.key)?.project || "*") !== project) this.select(cx, null, false);
   }
 
   select(cx, sel, redraw = true) {
