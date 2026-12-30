@@ -31,9 +31,18 @@ function fixture() {
       }
     }
   }
+  const clicks = new Map();
+  function div() {
+    let id;
+    const element = new Proxy({
+      id(value) { id = value; return element; },
+      on_click(fn) { clicks.set(id, fn); return element; },
+    }, { get: (target, key) => target[key] ?? (() => element) });
+    return element;
+  }
   let now = 100;
   const host = {
-    Date: { now: () => now },
+    Date: { now: () => now }, div, h_flex: div, v_flex: div, Textarea: { new: div },
     View: class {}, ScrollHandle: { new: () => ({}) }, checking: () => false,
     props: () => ({}), home: () => "/home", spaces: () => live, panes: () => [],
     layoutOptions: () => ({}), run: (...args) => stats.actions.push(args),
@@ -64,7 +73,7 @@ function fixture() {
       .join("\n").replace(/^import .*$/gm, "").replace(/^export (default )?/gm, "");
     const instance = runInNewContext(source + "\nnew " + name + "()", { ...host });
     const cx = {
-      redraws: 0, timers: [], bind_keys() {}, focus_handle: () => ({ focus() {} }),
+      redraws: 0, timers: [], stop_propagation() {}, bind_keys() {}, focus_handle: () => ({ focus() {} }),
       timer: { every(ms) { cx.timers.push(ms); } },
       notify() { cx.redraws++; }, spawn(fn) { return fn(cx); },
     };
@@ -90,7 +99,7 @@ function fixture() {
     host.props = () => ({});
     return board;
   }
-  return { files, signal, live, snapshot, stats, open, demo, host, tick() { now++; } };
+  return { files, signal, live, snapshot, stats, open, demo, host, clicks, div, tick() { now++; } };
 }
 
 test("both mods migrate once, filter by Herdr ID, preserve board settings and restore on restart", async () => {
@@ -244,3 +253,85 @@ test("demo view changes before migration preserve the legacy project", async () 
   assert.equal(board.currentProject(), "one");
   assert.equal(bindings.currentProject(), "one");
 });
+
+for (const hide of ["move", "external filter"]) {
+  test(`restore unsaved titles and checks after ${hide} without leaking drafts across panels`, async () => {
+    const { open, snapshot, clicks, div } = fixture();
+    const { board, side } = open();
+    await flush();
+    const cx = board.cx;
+    const field = () => ({ value() { return this.text; }, set_value(text) { this.text = text; }, focus() {} });
+    board.titleEdit = field();
+    board.obsEdit = field();
+    board.text = board.input = div;
+    board.button = (_, id, label, style, action) => {
+      clicks.set(id, (_, cx) => action(cx));
+      return div();
+    };
+    const click = id => clicks.get(id)({}, cx);
+    function edit(key, suffix) {
+      board.select(cx, { key, suffix });
+      const ref = suffix ? key + "/" + suffix : key;
+      board.titleRow({}, ref, "Saved", []);
+      click("rename-" + ref);
+      if (suffix) {
+        board.check({}, ref, { check_text: "Saved check" });
+        click("check-edit-btn");
+      }
+    }
+    async function change(project) {
+      if (hide === "move") {
+        snapshot.tasks[0].project = project;
+        await board.refresh(cx);
+      } else {
+        side.pickProject(project, side.cx);
+        await flush();
+      }
+    }
+    edit("A", "code");
+    board.titleEdit.set_value("  Draft title ");
+    board.obsEdit.set_value("First line\nSecond line\n");
+    await change("two");
+    assert.equal(board.panel(), null);
+    edit("C", "code");
+    assert.equal(board.titleEdit.value(), "Saved");
+    assert.equal(board.obsEdit.value(), "Saved check");
+    await change("one");
+    edit("A");
+    assert.equal(board.titleEdit.value(), "Saved");
+    board.titleEdit.set_value("");
+    await change("two");
+    await change("one");
+    edit("A", "code");
+    assert.equal(board.titleEdit.value(), "  Draft title ");
+    assert.equal(board.obsEdit.value(), "First line\nSecond line\n");
+    board.escape(cx);
+    board.escape(cx);
+    edit("A", "code");
+    assert.equal(board.titleEdit.value(), "Saved");
+    assert.equal(board.obsEdit.value(), "Saved check");
+    edit("A");
+    assert.equal(board.titleEdit.value(), "");
+
+    // A late save must not close another panel or discard edits typed after submission.
+    const replies = [];
+    board.act = (_, args, title, reply) => replies.push(reply);
+    edit("A", "code");
+    board.titleEdit.set_value("Submitted");
+    board.obsEdit.set_value("Submitted check");
+    board.saveTitle(cx);
+    board.check({}, "A/code", { check_text: "Saved check" });
+    click("check-save");
+    board.obsEdit.set_value("Newer check");
+    await change("two");
+    edit("C", "code");
+    replies.forEach(reply => reply({ code: 0 }));
+    assert.equal(replies.length, 2);
+    assert.equal(board.renaming.ref, "C/code");
+    assert.equal(board.editing.ref, "C/code");
+    await change("one");
+    edit("A", "code");
+    assert.equal(board.titleEdit.value(), "Saved");
+    assert.equal(board.obsEdit.value(), "Newer check");
+  });
+}

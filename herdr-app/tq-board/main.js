@@ -357,7 +357,8 @@ export default class Board extends View {
     this.size = null;
     this.editing = null;
     this.picking = null;
-    this.renaming = null; // { ref, args }: whose title is being edited and by which tq command
+    this.renaming = null;
+    this.drafts = new Map();
     this.makeInputs();
     if (checking()) return;
     if (!this.demo) {
@@ -627,7 +628,40 @@ export default class Board extends View {
   clearHiddenSelection(cx) {
     if (!this.sel || !this.board) return;
     const project = this.currentProject();
-    if (project && (this.task(this.sel.key)?.project || "*") !== project) this.select(cx, null, false);
+    if (project && (this.task(this.sel.key)?.project || "*") !== project) this.hidePanel(cx);
+  }
+
+  beginEdit(kind, ref, field, original) {
+    const key = `${kind}:${ref}`;
+    field.set_value(this.drafts.get(key)?.text ?? original);
+    this.drafts.delete(key);
+    return { key, ref, original };
+  }
+
+  hidePanel(cx) {
+    for (const [edit, field] of [[this.renaming, this.titleEdit], [this.editing, this.obsEdit]]) {
+      if (!edit) continue;
+      const text = field.value();
+      if (text !== edit.original) this.drafts.set(edit.key, { edit, text });
+    }
+    this.select(cx, null, false);
+  }
+
+  finishEdit(kind, edit, submitted, result, field) {
+    if (result.code !== 0) {
+      edit.sent = false;
+      return;
+    }
+    // A response can arrive after the panel was hidden or another editor opened.
+    const draft = this.drafts.get(edit.key);
+    if (draft?.edit === edit && draft.text === submitted) this.drafts.delete(edit.key);
+    if (this[kind] !== edit) return;
+    if (field.value() !== submitted) {
+      edit.sent = false;
+      return;
+    }
+    this[kind] = null;
+    this.handle.focus();
   }
 
   select(cx, sel, redraw = true) {
@@ -664,12 +698,12 @@ export default class Board extends View {
 
   saveTitle(cx) {
     const r = this.renaming;
-    const title = this.titleEdit.value().trim();
+    const submitted = this.titleEdit.value();
+    const title = submitted.trim();
     if (!r || !title || r.sent) return;
     r.sent = true; // Enter while running must not send the command twice
-    return this.act(cx, [...r.args, title], "", () => {
-      if (this.renaming === r) { this.renaming = null; this.handle.focus(); }
-    });
+    return this.act(cx, [...r.args, title], "", result =>
+      this.finishEdit("renaming", r, submitted, result, this.titleEdit));
   }
 
   // Pencil next to the title: fix a typo in a task or subtask without leaving the board.
@@ -681,8 +715,7 @@ export default class Board extends View {
           .hover((s) => s.bg(t.hover).text_color(t.foreground))
           .on_click((_e, cx) => {
             cx.stop_propagation();
-            this.renaming = { ref, args };
-            this.titleEdit.set_value(title);
+            this.renaming = { ...this.beginEdit("title", ref, this.titleEdit, title), args };
             this.titleEdit.focus();
             cx.notify();
           })
@@ -1109,13 +1142,13 @@ export default class Board extends View {
         picker.sent = false;
         if (r.code !== 0) return;
         this.closePicker(cx);
-        if (this.currentProject() && this.currentProject() !== key) this.select(cx, null);
+        if (this.sel?.key === picker.task.key && this.currentProject() && this.currentProject() !== key) this.hidePanel(cx);
       });
     }
     if (this.project !== key) {
       this.project = key;
       this.projectFilter?.save(key, cx);
-      this.select(cx, null, false);
+      this.hidePanel(cx);
     }
     this.closePicker(cx);
   }
@@ -1965,16 +1998,19 @@ export default class Board extends View {
       .child(div().flex_1())
       .when(Boolean(s.check_text), (el) => el.child(this.pill(tr(byMe ? "checked by you" : "checked by agent"), byMe ? t.idle : t.accent))));
 
-    if (this.editing === ref) {
+    if (this.editing?.ref === ref) {
       const field = div().id("check-edit").on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.obsEdit.focus(); })
         .child(Textarea.new(this.obsEdit).px(8).py(6).rounded(6).border(1).border_color(t.input).bg(t.background).text_size(12).text_color(t.foreground));
       box.child(field).child(h_flex().gap(8).justify_end()
         .child(this.button(t, "check-cancel", tr("Cancel"), "", (cx) => { this.editing = null; this.handle.focus(); cx.notify(); }))
-        .child(this.button(t, "check-save", tr("Save"), "primary", (cx) =>
-          this.act(cx, ["sub", "update", ref, "--check-text", this.obsEdit.value()], tr("Check {0}", ref), () => {
-            this.editing = null;
-            this.handle.focus();
-          }))));
+        .child(this.button(t, "check-save", tr("Save"), "primary", (cx) => {
+          const edit = this.editing;
+          if (!edit || edit.sent) return;
+          edit.sent = true;
+          const text = this.obsEdit.value();
+          return this.act(cx, ["sub", "update", ref, "--check-text", text], tr("Check {0}", ref), result =>
+            this.finishEdit("editing", edit, text, result, this.obsEdit));
+        })));
       return box;
     }
 
@@ -1988,8 +2024,7 @@ export default class Board extends View {
         .child(div().text_size(12).child(current))
         .child(div().text_size(10).text_color(t.dim).child(picking ? "▲" : "▼")))
       .child(this.button(t, "check-edit-btn", tr("Edit"), "", (cx) => {
-        this.obsEdit.set_value(s.check_text);
-        this.editing = ref;
+        this.editing = this.beginEdit("check", ref, this.obsEdit, s.check_text ?? "");
         this.picking = null;
         cx.notify();
       })));
