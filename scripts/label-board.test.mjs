@@ -19,7 +19,8 @@ function fixture() {
       id(value) { id = value; return element; },
       flex_none() { this.fixed = true; return element; },
       max_h(value) { if (id === "tag-options") options.height = value; return element; },
-      overflow_y_scrollbar() { if (id === "tag-options") options.scroll = true; return element; },
+      overflow_y_scroll() { if (id === "tag-options") options.scroll = true; return element; },
+      on_scroll_wheel(fn) { if (id === "tag-picker-backdrop") options.wheel = fn; return element; },
       children(rows) { if (id === "tag-options") options.rows = rows; return element; },
       on_click(fn) { clicks.set(id, fn); return element; },
       when(condition, fn) { return condition ? fn(element) : element; },
@@ -52,6 +53,9 @@ for (const key of [undefined, "L-1"]) {
     render();
     assert.equal(options.height, 260);
     assert.equal(options.scroll, true);
+    let stopped = false;
+    options.wheel({}, { stop_propagation() { stopped = true; } });
+    assert.ok(stopped);
     assert.equal(options.rows.length, 40);
     assert.ok(options.rows.every((row) => row.fixed === true));
     click("tag-option-40");

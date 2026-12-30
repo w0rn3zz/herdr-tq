@@ -1067,7 +1067,7 @@ export default class Board extends View {
     return this.dialog(t, "tag-picker", 420, close, [
       div().font_semibold().child(key ? tr("Labels for {0}", key) : tr("Filter by all selected labels")),
       this.input(t, this.findTag),
-      v_flex().id("tag-options").max_h(260).overflow_y_scrollbar().gap(4).children(rows),
+      v_flex().id("tag-options").max_h(260).overflow_y_scroll().gap(4).children(rows),
       h_flex().gap(8)
         .child(this.button(t, "new-tag", tr("+ New label"), "", (cx) => this.editTag(cx, {})))
         .child(div().flex_1())
@@ -1076,7 +1076,7 @@ export default class Board extends View {
           cx.notify();
         })))
         .child(this.button(t, "close-tags", tr("Close"), "", close)),
-    ]);
+    ]).on_scroll_wheel((_e, cx) => cx.stop_propagation());
   }
 
   projectBadge(t, key) {
