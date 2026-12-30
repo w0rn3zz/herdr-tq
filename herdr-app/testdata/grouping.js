@@ -28,7 +28,7 @@ function div() {
       return (...args) => {
         if (name === "when" && args[0]) args[1](el);
         if (name === "on_mouse_down") obj.mouseDown = args;
-        if (name === "child") obj.nodes.push(args[0]);
+        if (name === "child" && typeof args[0] !== "string") obj.nodes.push(args[0]);
         if (name === "child") obj.text.push(...(typeof args[0] === "string" ? [args[0]] : args[0].text));
         if (name === "children" && obj.props.id === "sheet-spaces") rows = args[0];
         obj.props[name] = args[0];
@@ -58,26 +58,41 @@ function start() {
   return view;
 }
 let view = start();
-function draw(project = "", narrow = false, theme = { selected: "selected" }) {
+const graphite = {
+  foreground: "#eeeeef", muted: "#aaa", selected: "#ffffff17", hover: "#303030", border: "#555555",
+  ansi1: "#dc8c95", ansi2: "#a6bd91", ansi3: "#d8be87", ansi4: "#96b2d7", ansi5: "#b5a2ce", ansi6: "#8cbdc3",
+};
+const paper = {
+  foreground: "#1b1b1e", muted: "#555555", selected: "#00000012", hover: "#eeeeee", border: "#cccccc",
+  ansi1: "#c62a2a", ansi2: "#1a7f37", ansi3: "#8f5d00", ansi4: "#1f62d0", ansi5: "#7a45c8", ansi6: "#0f6f74",
+};
+function draw(project = "", narrow = false, theme = graphite) {
   view.spaces.bindings.project = project;
   view.spaceList(theme, narrow, false, narrow ? 40 : 260);
   return rows.map(r => r.text.join(""));
 }
 const click = i => rows[i].props.on_click({}, cx);
-assert.deepEqual(draw(), ["A · First", "Planner", "code", "tests", "B · Second", "build", "Same"]);
+assert.deepEqual(draw(), ["A· First", "Planner", "code", "tests", "B· Second", "build", "Same"]);
+const color = header => header.nodes.find(node => node.props.text_color).props.text_color;
+const firstColor = color(rows[0]);
+assert.notEqual(firstColor, color(rows[4]));
+assert.equal(rows[2].props.text_color, graphite.muted);
+assert.equal(rows[3].props.text_color, graphite.foreground);
 assert.equal(scrolls.at(-1), 3);
 click(5);
 assert.deepEqual(commands.splice(0), [["space.select", { id: "other" }]]);
 click(0);
-assert.deepEqual(draw("one"), ["A · First3"]);
-assert.equal(rows[0].props.bg, "selected");
+assert.deepEqual(draw("one"), ["A· First3"]);
+assert.equal(rows[0].props.bg, graphite.selected);
 assert.equal(scrolls.at(-1), 0);
-assert.deepEqual(draw("*"), ["B · Second", "build", "Same"]);
+assert.deepEqual(draw("*"), ["B· Second", "build", "Same"]);
 assert.equal(view.spaces.activeAt, -1);
 assert.deepEqual([...view.spaces.bindings.counts(open)], [["", 5], ["one", 3], ["*", 2]]);
 assert.deepEqual(draw("one", true), ["A3"]);
+assert.equal(color(rows[0]), firstColor);
 view = start();
 assert.deepEqual(draw("one", true), ["A3"]);
+assert.equal(color(rows[0]), firstColor);
 assert.equal(rows[0].props.tooltip, "A · First · 3");
 click(0);
 assert.deepEqual(draw("one", true), ["A", "Planner", "code", "tests"]);
@@ -95,9 +110,7 @@ function checkSelection(theme, active) {
   assert.equal(view.spaces.activeAt, active);
 }
 
-const light = { selected: "#cce1ff", hover: "#eeeeee", border: "#cccccc", muted: "#555555" };
-const dark = { selected: "#324969", hover: "#303030", border: "#555555", muted: "#bbbbbb" };
-for (const theme of [light, dark]) {
+for (const theme of [graphite, paper]) {
   for (const narrow of [false, true]) {
     const render = () => draw("", narrow, theme);
     const labels = render();
@@ -142,6 +155,40 @@ for (const theme of [light, dark]) {
   }
 }
 
+const title = "Long task name ".repeat(30);
+for (const theme of [graphite, paper]) {
+  const groups = Array.from({ length: 7 }, (_, i) => ({
+    key: "TQ-" + (21 + i), title, members: [{}], folded: true,
+  }));
+  const colors = new Map();
+  for (const group of groups) {
+    const header = view.spaces.taskHeader(group, theme, false);
+    const [, key, name, count] = header.nodes;
+    assert.deepEqual(key.text, [group.key]);
+    assert.ok(PALETTE.some(([token]) => theme[token] === color(header)));
+    assert.ok("flex_initial" in key.props);
+    assert.ok("flex_1" in name.props && "truncate" in name.props);
+    assert.equal(header.props.text_color, theme.foreground);
+    assert.equal(name.props.text_color, undefined);
+    assert.equal(count.props.text_color, undefined);
+    colors.set(group.key, color(header));
+  }
+  assert.ok(new Set(colors.values()).size < groups.length);
+  for (const group of groups.reverse()) {
+    const header = view.spaces.taskHeader({ ...group, active: true }, theme, true);
+    assert.equal(header.props.bg, theme.selected);
+    assert.equal(color(header), colors.get(group.key));
+    assert.deepEqual(header.text, [group.key, "1"]);
+    assert.equal(header.props.tooltip, group.key + " · " + title + " · 1");
+  }
+}
+
+open.reverse();
+for (const w of open) w.active = w.id === "dev";
+draw();
+assert.equal(color(rows.find(row => row.text[0] === "A")), firstColor);
+open.reverse();
+for (const w of open) w.active = w.id === "test";
 open = open.filter(w => w.id !== "planner");
 open.find(w => w.id === "test").machine = "remote";
 view = start();
@@ -152,7 +199,7 @@ assert.equal(scrolls.at(-1), 5);
 click(4);
 draw("one");
 assert.equal(rows.length, 5);
-assert.equal(rows[4].props.bg, "selected");
+assert.equal(rows[4].props.bg, graphite.selected);
 assert.equal(scrolls.at(-1), 4);
 assert.deepEqual(commands, []);
 
