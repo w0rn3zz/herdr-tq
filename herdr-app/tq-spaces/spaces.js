@@ -52,6 +52,13 @@ const PALETTE = [
   ["ansi5", "Magenta"], ["ansi2", "Green"], ["ansi1", "Red"],
 ];
 const DEFAULT_COLOR = PALETTE[0][0];
+
+function taskKeyColor(t, key) {
+  let hash = 0;
+  for (let i = 0; i < key.length; i++) hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
+  return t[PALETTE[hash % PALETTE.length][0]] ?? t.foreground;
+}
+
 // A colored square with the space's first letter, or its leading emoji. Theme colors can be
 // too pale under a letter, so color names map to one strong color per hue, light and dark alike.
 const STRONG = { ansi6: "#1b8a7e", ansi3: "#c8653a", ansi4: "#3f74d9", ansi5: "#7461e0", ansi2: "#2f8f55", ansi1: "#c24f84" };
@@ -422,7 +429,7 @@ export class SpaceList {
       if (!group) {
         const id = JSON.stringify([row.w.machine ?? null, key]);
         group = {
-          id, key, title: title ? key + " · " + title : key,
+          id, key, title,
           folded: this.foldedTasks.has(id), members: [],
         };
         groups.set(key, group);
@@ -438,11 +445,13 @@ export class SpaceList {
   taskHeader(group, t, narrow) {
     const { id, key, title, folded, active, members } = group;
     const count = String(members.length);
+    const label = title ? key + " · " + title : key;
+    const keyText = div().text_color(taskKeyColor(t, key)).min_w(0).truncate().child(key);
     const arrow = svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(narrow ? 9 : 12).flex_none();
     const header = (narrow ? v_flex() : h_flex()).id("task-" + id).h(narrow ? 34 : 28)
       .flex_none().px(narrow ? 2 : 8).gap(narrow ? 0 : 5)
       .items_center().rounded(6).cursor_pointer().text_size(narrow ? 10 : 12).font_medium()
-      .text_color(t.foreground).tooltip(title + " · " + count)
+      .text_color(t.foreground).tooltip(label + " · " + count)
       .when(active, el => el.bg(t.selected))
       .when(!active, el => el.hover(s => s.bg(t.hover)))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
@@ -453,11 +462,12 @@ export class SpaceList {
       });
     if (narrow) {
       return header.justify_center()
-        .child(div().w_full().truncate().child(key))
+        .child(keyText.w_full())
         .child(h_flex().items_center().gap(2).child(arrow).when(folded, el => el.child(count)));
     }
     return header.child(arrow)
-      .child(div().min_w(0).flex_1().truncate().child(title))
+      .child(keyText.flex_initial())
+      .child(div().min_w(0).flex_1().truncate().child(title ? "· " + title : ""))
       .when(folded, el => el.child(div().flex_none().child(count)));
   }
 
