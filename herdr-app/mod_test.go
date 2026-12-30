@@ -2,6 +2,7 @@ package herdrapp
 
 import (
 	"bytes"
+	"os"
 	"os/exec"
 	"regexp"
 	"strings"
@@ -75,21 +76,40 @@ for (const name of ["", "  ", "Custom"]) {
 	}
 }
 
-func TestSpaceBindings(t *testing.T) {
+func TestSpaceGrouping(t *testing.T) {
+	test, err := os.ReadFile("testdata/grouping.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	runSpacesTest(t, string(test))
+}
+
+func runSpacesTest(t *testing.T, test string) {
+	t.Helper()
 	node, err := exec.LookPath("node")
 	if err != nil {
 		t.Skip("no node: cannot test space bindings")
 	}
 	imports := regexp.MustCompile(`(?m)^import .*;`)
 	var script strings.Builder
-	for _, name := range []string{"tq-spaces/bindings.js", "tq-spaces/spaces.js"} {
+	script.WriteString("class View {}\n")
+	for _, name := range []string{"tq-spaces/bindings.js", "tq-spaces/spaces.js", "tq-spaces/main.js"} {
 		src, err := Mod.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)
 		}
 		script.Write(imports.ReplaceAll(src, nil))
 	}
-	script.WriteString(`
+	script.WriteString(test)
+	cmd := exec.Command(node, "--input-type=module")
+	cmd.Stdin = strings.NewReader(script.String())
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("spaces: %v\n%s", err, out)
+	}
+}
+
+func TestSpaceBindings(t *testing.T) {
+	runSpacesTest(t, `
 import assert from "node:assert/strict";
 const home = () => "/home";
 const panes = () => [];
@@ -97,7 +117,7 @@ const checking = () => true;
 const spaces = () => ["planner", "dev", "test", "ordinary", "other"].map(id => ({
   id, name: "Same", folder: id === "dev" ? "/outside/worktree" : "/projects/one"
 }));
-const task = { key: "A", project: "one", session_space: "planner", subtasks: [
+const task = { key: "A", title: "First", project: "one", session_space: "planner", subtasks: [
   { suffix: "code", space: "dev", worktrees: ["/outside/worktree"] },
   { suffix: "tests", space: "test" }, { suffix: "pending" }
 ] };
@@ -122,11 +142,11 @@ for (const project of ["one", "two", ""]) {
   if (project) task.project = project;
   else delete task.project;
   assert.deepEqual(await refresh(), [
-    { key: "A", project, role: "planner" },
-    { key: "A", project, role: "subtask", suffix: "code" },
-    { key: "A", project, role: "subtask", suffix: "tests" },
+    { key: "A", title: "First", project, role: "planner" },
+    { key: "A", title: "First", project, role: "subtask", suffix: "code" },
+    { key: "A", title: "First", project, role: "subtask", suffix: "tests" },
     undefined,
-    { key: "B", project: "", role: "planner" },
+    { key: "B", title: undefined, project: "", role: "planner" },
   ]);
 }
 await refresh();
@@ -148,9 +168,4 @@ await refresh();
 assert.equal(list.bindings.bySpace.get("new-planner").key, "A");
 assert.equal(list.bindings.bySpace.has("planner"), false);
 `)
-	cmd := exec.Command(node, "--input-type=module")
-	cmd.Stdin = strings.NewReader(script.String())
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("space bindings: %v\n%s", err, out)
-	}
 }

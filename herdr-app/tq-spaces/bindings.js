@@ -3,10 +3,10 @@ import { exec, home, readTextFile } from "herdr";
 function indexTasks(tasks) {
   const bySpace = new Map();
   for (const task of tasks) {
-    const { key, project = "" } = task;
-    if (task.session_space) bySpace.set(task.session_space, { key, project, role: "planner" });
+    const { key, title, project = "" } = task;
+    if (task.session_space) bySpace.set(task.session_space, { key, title, project, role: "planner" });
     for (const sub of task.subtasks ?? []) {
-      if (sub.space) bySpace.set(sub.space, { key, project, role: "subtask", suffix: sub.suffix });
+      if (sub.space) bySpace.set(sub.space, { key, title, project, role: "subtask", suffix: sub.suffix });
     }
   }
   return bySpace;
@@ -54,7 +54,7 @@ export class TaskBindings {
         const board = JSON.parse(result.stdout);
         const bySpace = indexTasks(board.tasks);
         const projects = (board.projects ?? []).filter(p => !p.archived);
-        const signature = JSON.stringify([[...bySpace], projects, board.project_titles]);
+        const signature = JSON.stringify([[...bySpace], projects, board.project_titles, board.planner_title]);
         this.marker = board.data_dir === this.dataDir ? marker : undefined;
         this.dataDir = board.data_dir || this.dataDir;
         this.nextLoad = Date.now() + 60000;
@@ -62,6 +62,7 @@ export class TaskBindings {
         this.signature = signature;
         this.bySpace = bySpace;
         this.projects = projects;
+        this.plannerTitle = board.planner_title ?? "Planner";
         this.titles = board.project_titles ?? {};
         cx.notify();
       } catch {

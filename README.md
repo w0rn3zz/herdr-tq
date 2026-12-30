@@ -43,6 +43,15 @@ Herdr ID to planners and subtasks. Ordinary Spaces appear in both All projects a
 Hiding an active Space leaves it focused and its agents running. The selection lives in
 `~/.config/tq/project-filter.json`, initially seeded from `board-ui.json`. Label filters stay on the board.
 
+Within each machine, the filtered list groups open Spaces by task. Click the task key and
+title to fold or expand the group without changing focus. A folded header shows the number
+of open Spaces and is highlighted when it contains the active Space. Groups start expanded.
+Herdr remembers folds per machine and task across project changes and restarts.
+
+Click Planner or a subtask suffix to select its Space. A single subtask still has a task header
+when the Planner is closed. In a narrow sidebar, hover over a key for the full title.
+Grouping only changes the list. It leaves Spaces, tabs and worktrees in place.
+
 ### Start a project
 
 ```sh

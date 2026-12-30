@@ -103,6 +103,7 @@ type TaskView struct {
 }
 
 type BoardView struct {
+	PlannerTitle  string                  `json:"planner_title"`
 	ProjectTitles map[string]string       `json:"project_titles"`
 	Tags          []store.Tag             `json:"tags"`
 	Projects      []store.Project         `json:"projects,omitempty"`
