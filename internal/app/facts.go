@@ -26,6 +26,14 @@ type (
 )
 
 func (a *App) WatchTargets(ctx context.Context) ([]WatchTarget, error) {
+	return a.watchTargets(ctx, false)
+}
+
+func (a *App) PRWatchTargets(ctx context.Context) ([]WatchTarget, error) {
+	return a.watchTargets(ctx, true)
+}
+
+func (a *App) watchTargets(ctx context.Context, forPRs bool) ([]WatchTarget, error) {
 	var out []WatchTarget
 	err := a.store.Read(ctx, func(tx *store.Tx) error {
 		tasks, err := tx.Tasks(false)
@@ -56,6 +64,11 @@ func (a *App) WatchTargets(ctx context.Context) ([]WatchTarget, error) {
 				return err
 			}
 			for _, s := range subs {
+				if s.Status == model.SubDone && forPRs {
+					if linked := subPRs(prs, s.Suffix, true); len(linked) > 0 {
+						wt.Subs = append(wt.Subs, WatchSub{Suffix: s.Suffix, Phase: s.Phase, PRs: linked})
+					}
+				}
 				if s.Status != model.SubActive {
 					continue
 				}
@@ -70,12 +83,7 @@ func (a *App) WatchTargets(ctx context.Context) ([]WatchTarget, error) {
 						ws.Commits = append(ws.Commits, facts.Commit{Repo: c.Repo, SHA: c.SHA, Branch: c.Branch})
 					}
 				}
-				for _, p := range prs {
-					if p.Sub == s.Suffix {
-						ws.PRs = append(ws.PRs, facts.PR{Repo: p.Repo, Number: p.Number, URL: p.URL, State: p.State,
-							Head: p.Head, CI: p.CI, OpenThreads: p.OpenThreads, MergeCommit: p.MergeCommit})
-					}
-				}
+				ws.PRs = subPRs(prs, s.Suffix, false)
 				wt.Subs = append(wt.Subs, ws)
 			}
 			out = append(out, wt)
@@ -83,6 +91,18 @@ func (a *App) WatchTargets(ctx context.Context) ([]WatchTarget, error) {
 		return nil
 	})
 	return out, err
+}
+
+func subPRs(prs []store.PR, suffix string, openLinksOnly bool) []facts.PR {
+	var out []facts.PR
+	for _, p := range prs {
+		if p.Sub != suffix || openLinksOnly && (p.State != "open" || p.URL == "") {
+			continue
+		}
+		out = append(out, facts.PR{Repo: p.Repo, Number: p.Number, URL: p.URL, State: p.State,
+			Head: p.Head, CI: p.CI, OpenThreads: p.OpenThreads, MergeCommit: p.MergeCommit})
+	}
+	return out
 }
 
 // ApplyPRs stores the task's PR facts and acts on them: moves on merge, requests about CI and broken

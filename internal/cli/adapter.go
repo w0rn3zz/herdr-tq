@@ -25,7 +25,7 @@ func (r *runner) adapterCheck(ctx context.Context, kind, taskKey string) error {
 	}
 	t := sampleTarget
 	if taskKey != "" {
-		if t, err = r.watchTarget(ctx, taskKey); err != nil {
+		if t, err = r.watchTarget(ctx, taskKey, kind); err != nil {
 			return err
 		}
 	}
@@ -82,8 +82,12 @@ func (r *runner) adapterCheck(ctx context.Context, kind, taskKey string) error {
 	return nil
 }
 
-func (r *runner) watchTarget(ctx context.Context, key string) (facts.WatchTarget, error) {
-	targets, err := r.app.WatchTargets(ctx)
+func (r *runner) watchTarget(ctx context.Context, key, kind string) (facts.WatchTarget, error) {
+	load := r.app.WatchTargets
+	if kind == config.AdapterPRs {
+		load = r.app.PRWatchTargets
+	}
+	targets, err := load(ctx)
 	if err != nil {
 		return facts.WatchTarget{}, err
 	}

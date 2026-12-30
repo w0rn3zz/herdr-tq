@@ -76,6 +76,12 @@ Task on stdin:
   `prs` adapter reported it;
 - `commits` — what a `push = true` stage pushed to the default branch without a PR (`repo` — origin URL).
 
+While a task is in progress, only the `prs` request can also include finished subtasks in `subs`.
+For each such subtask, tq sends only its known open PRs in `prs` and omits `branch` and `clone`.
+Refresh the supplied URLs without branch discovery. Keep the same repository, number and subtask.
+Return `merged` or `declined` to stop polling that link and remove it from remaining work.
+An omitted PR keeps its last state, including when a poll fails or returns only partial results.
+
 `prs` answer:
 
 ```json

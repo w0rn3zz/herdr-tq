@@ -476,3 +476,72 @@ func clone(t *testing.T) string {
 	}
 	return dir
 }
+
+func TestDonePRClosure(t *testing.T) {
+	for _, outcome := range []string{"merged", "declined", "disabled"} {
+		t.Run(outcome, func(t *testing.T) {
+			dir := setup(t)
+			path := os.Getenv("TQ_CONFIG")
+			base, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			write := func(path string, data []byte) {
+				t.Helper()
+				if err := os.WriteFile(path, data, 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			answer := filepath.Join(dir, "answer")
+			write(path, append(base, []byte(fmt.Sprintf("\n[adapters]\nprs = [\"cat\", %q]\n", answer))...))
+			const url = "https://git.example.com/team/svc/pull/12"
+			poll := func(state string) {
+				t.Helper()
+				write(answer, []byte(fmt.Sprintf(`[{"sub":"a","repo":"team/svc","number":12,"url":%q,"state":%q,"ci":"failed","open_threads":1}]`, url, state)))
+				if out := mustRun(t, "watch"); !strings.Contains(out, "errors: 0") {
+					t.Fatal(out)
+				}
+			}
+			check := func(state string, blocked bool) {
+				t.Helper()
+				var b app.BoardView
+				if err := json.Unmarshal([]byte(mustRun(t, "board")), &b); err != nil {
+					t.Fatal(err)
+				}
+				for _, v := range []app.TaskView{show(t, "PROJ-1"), b.Tasks[0]} {
+					s := v.Subtasks[0]
+					if s.Stage != "Done" || len(s.PRs) != 1 || s.PRs[0].URL != url || s.PRs[0].State != state ||
+						v.Labels.Closable == blocked || (len(v.Labels.Remaining) > 0) != blocked || v.Labels.NeedsMe {
+						t.Fatalf("unexpected task: %+v", v)
+					}
+				}
+			}
+			mustRun(t, "new", "First", "--ticket", "PROJ-1")
+			mustRun(t, "sub", "add", "PROJ-1", "a", "A", "--repo", clone(t))
+			mustRun(t, "move", "PROJ-1/a", "Dev")
+			poll("open")
+			mustRun(t, "move", "PROJ-1/a", "Done")
+			poll("open")
+			check("open", true)
+			if err := os.Remove(answer); err != nil {
+				t.Fatal(err)
+			}
+			if out := mustRun(t, "watch"); !strings.Contains(out, "errors: 1") {
+				t.Fatal(out)
+			}
+			check("open", true)
+			if out, code := run(t, "close", "PROJ-1", "--json"); code != 3 || !strings.Contains(out, "needs_reason") {
+				t.Fatalf("close: %d %s", code, out)
+			}
+			if outcome == "disabled" {
+				write(path, base)
+				mustRun(t, "watch")
+				check("open", false)
+			} else {
+				poll(outcome)
+				check(outcome, false)
+			}
+			mustRun(t, "close", "PROJ-1")
+		})
+	}
+}
