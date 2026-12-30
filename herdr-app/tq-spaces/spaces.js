@@ -1,4 +1,5 @@
 // Adapted from Herdr 0.1.21 sheet-side. Its popup still owns the space menu.
+import { TaskBindings } from "./bindings.js";
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { spaces, machines, panes, run, openOverlay, exec, hc, shared, setShared, watchFolder, window, checking, layoutOptions } from "herdr";
@@ -113,7 +114,10 @@ export class SpaceList {
       for (const state of Object.values(this.reconnecting)) state.busy = false;
     } catch { this.reconnecting = {}; }
     try { this.folded = new Set(JSON.parse(localStorage.getItem("machines.folded") ?? "[]")); } catch { this.folded = new Set(); }
+    this.bindings = new TaskBindings();
     if (checking()) return;
+    this.bindings.refresh(cx);
+    cx.timer.every(2000, cx => { if (window()?.visible) this.bindings.refresh(cx); });
     this.refreshMachines(cx);
     cx.timer.every(15000, cx => { if (window()?.visible) this.refreshMachines(cx); });
     // Refresh only when the refs could have changed (see `due`).
@@ -347,7 +351,7 @@ export class SpaceList {
       const key = locations[i].key;
       if (!this.shown.has(w.id) && (key in this.git || now - (this.born[w.id] ??= now) > 1500))
         this.shown.add(w.id);
-      return { w, i, g: this.git[key] ?? null };
+      return { w, i, g: this.git[key] ?? null, binding: this.bindings.bySpace.get(w.id) };
     });
     const mains = new Set(list.filter((r) => r.g && !r.g.linked).map((r) => r.g.repo));
     const nested = (r) => r.g?.linked && mains.has(r.g.repo);

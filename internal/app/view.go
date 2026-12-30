@@ -80,6 +80,7 @@ type TaskView struct {
 	Project        string           `json:"project,omitempty"`
 	AgentsLeftOpen bool             `json:"agents_left_open,omitempty"` // a closed subtask still has an agent open
 	SessionTab     string           `json:"session_tab,omitempty"`      // open tab of the task session
+	SessionSpace   string           `json:"session_space,omitempty"`
 	StatusTitle    string           `json:"status_title"`
 	Key            string           `json:"key"`
 	LocalKey       string           `json:"local_key"`

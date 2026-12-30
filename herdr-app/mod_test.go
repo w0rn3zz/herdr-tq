@@ -14,7 +14,7 @@ func TestModSyntax(t *testing.T) {
 	if err != nil {
 		t.Skip("no node: cannot check the mod syntax")
 	}
-	for _, name := range []string{"tq-board/main.js", "tq-spaces/main.js", "tq-spaces/spaces.js"} {
+	for _, name := range []string{"tq-board/main.js", "tq-spaces/main.js", "tq-spaces/spaces.js", "tq-spaces/bindings.js"} {
 		src, err := Mod.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)
@@ -57,5 +57,85 @@ for (const name of ["", "  ", "Custom"]) {
 	cmd.Stdin = strings.NewReader(script)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("creating project from folder: %v\n%s", err, out)
+	}
+}
+
+func TestSpaceBindings(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("no node: cannot test space bindings")
+	}
+	imports := regexp.MustCompile(`(?m)^import .*;`)
+	var script strings.Builder
+	for _, name := range []string{"tq-spaces/bindings.js", "tq-spaces/spaces.js"} {
+		src, err := Mod.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		script.Write(imports.ReplaceAll(src, nil))
+	}
+	script.WriteString(`
+import assert from "node:assert/strict";
+const home = () => "/home";
+const panes = () => [];
+const checking = () => true;
+const spaces = () => ["planner", "dev", "test", "ordinary", "other"].map(id => ({
+  id, name: "Same", folder: id === "dev" ? "/outside/worktree" : "/projects/one"
+}));
+const task = { key: "A", project: "one", session_space: "planner", subtasks: [
+  { suffix: "code", space: "dev", worktrees: ["/outside/worktree"] },
+  { suffix: "tests", space: "test" }, { suffix: "pending" }
+] };
+const board = { data_dir: "/home/.local/share/tq", tasks: [task, { key: "B", session_space: "other" }] };
+let pending, marker = 0, calls = 0, fail = false;
+const cx = { spawn(fn) { pending = fn(cx); }, notify() {} };
+const readTextFile = async path => path.endsWith("/changed") ? String(marker) : "/bin/tq";
+async function exec(bin, args) {
+  calls++;
+  assert.equal(bin, "/bin/tq");
+  assert.deepEqual(args, ["board", "--all"]);
+  return { code: 0, stdout: fail ? "invalid" : JSON.stringify(board) };
+}
+const list = new SpaceList(cx, false);
+async function refresh() {
+  list.bindings.refresh(cx);
+  await pending;
+  return list.ordered(spaces(), []).map(row => row.binding);
+}
+for (const project of ["one", "two", ""]) {
+  marker++;
+  if (project) task.project = project;
+  else delete task.project;
+  assert.deepEqual(await refresh(), [
+    { key: "A", project, role: "planner" },
+    { key: "A", project, role: "subtask", suffix: "code" },
+    { key: "A", project, role: "subtask", suffix: "tests" },
+    undefined,
+    { key: "B", project: "", role: "planner" },
+  ]);
+}
+await refresh();
+assert.equal(calls, 3);
+marker++;
+delete task.session_space;
+task.subtasks[0].space = "new-dev";
+fail = true;
+assert.equal((await refresh())[0].key, "A");
+fail = false;
+const rows = await refresh();
+assert.equal(rows[0], undefined);
+assert.equal(rows[1], undefined);
+assert.equal(list.bindings.bySpace.get("new-dev").suffix, "code");
+assert.equal(list.bindings.bySpace.size, 3);
+marker++;
+task.session_space = "new-planner";
+await refresh();
+assert.equal(list.bindings.bySpace.get("new-planner").key, "A");
+assert.equal(list.bindings.bySpace.has("planner"), false);
+`)
+	cmd := exec.Command(node, "--input-type=module")
+	cmd.Stdin = strings.NewReader(script.String())
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("space bindings: %v\n%s", err, out)
 	}
 }
