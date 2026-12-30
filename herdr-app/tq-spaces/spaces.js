@@ -91,6 +91,7 @@ async function coreMachines() {
 export class SpaceList {
   constructor(cx, persist) {
     this.persist = persist;
+    this.globalID = persist ? localStorage.getItem("tq.globalSpace") : null;
     this.git = {}; // location key -> { name, branch, ahead, behind, repo, linked }, null: not a repo
     this.checked = {}; // location key -> when it was last looked at
     this.unsure = new Set(); // locations git couldn't answer for (a machine away)
@@ -129,9 +130,13 @@ export class SpaceList {
     if (this.persist) localStorage.setItem(key, JSON.stringify(value));
   }
 
+  ordinary(sp) {
+    return this.globalID ? sp.filter(s => s.id !== this.globalID) : sp;
+  }
+
   checkNew(cx) {
     const now = Date.now();
-    const sp = spaces(), ms = machines();
+    const sp = this.ordinary(spaces()), ms = machines();
     for (const s of sp) if (!this.shown.has(s.id)) this.born[s.id] ??= now;
     const due = this.due(now, sp, panes(), ms);
     if (due.size) this.refreshGit(due, cx);
@@ -388,10 +393,14 @@ export class SpaceList {
     } else if (this.ordering?.key !== key || this.orderingDue(now, ms)) {
       const moved = new Set();
       this.ordering = { key, at: Date.now(), machines: [] };
+      // Herdr move indexes include the pinned space, even when a move crosses it.
+      const full = spaces().map(s => s.id);
       for (let i = 0; i < out.length; i++) {
         const from = order.indexOf(out[i].w.id);
         if (from === i) continue;
-        run("space.move", { id: out[i].w.id, index: i + 1 });
+        const index = full.indexOf(order[i]);
+        run("space.move", { id: out[i].w.id, index: index + 1 });
+        full.splice(index, 0, full.splice(full.indexOf(out[i].w.id), 1)[0]);
         moved.add(out[i].w.machine ?? null);
         order.splice(i, 0, order.splice(from, 1)[0]);
       }
@@ -663,14 +672,14 @@ export class SpaceList {
       .child(div().absolute().right(2).text_size(10).text_color(tone(t, w.status)).child(glyph(w.status))));
   }
 
-  rows(t, collapsed, sp) {
+  rows(t, collapsed, ordinary, allSpaces) {
     const ms = machines();
     const colors = { ...(shared("space.colors") ?? {}) };
     let changed = false;
     // Absent spaces can be on a machine whose layout has not loaded yet.
-    if (sp.length && this.machinesLoaded && ms.length && ms.every(m => m.layout === "ready")
+    if (allSpaces.length && this.machinesLoaded && ms.length && ms.every(m => m.layout === "ready")
       && this.machines.every(m => m.state === "connected" && ms.some(slot => slot.name === m.name))) {
-      const ids = new Set(sp.map(p => p.id));
+      const ids = new Set(allSpaces.map(p => p.id));
       for (const id of Object.keys(colors)) {
         if (ids.has(id)) continue;
         delete colors[id];
@@ -679,7 +688,7 @@ export class SpaceList {
     }
     const counts = new Map(PALETTE.map(([token]) => [token, 0]));
     for (const color of Object.values(colors)) if (counts.has(color)) counts.set(color, counts.get(color) + 1);
-    for (const p of sp) {
+    for (const p of ordinary) {
       if (colors[p.id] || p.name === "~") continue;
       let color = DEFAULT_COLOR;
       for (const [token, count] of counts) if (count < counts.get(color)) color = token;
@@ -688,6 +697,6 @@ export class SpaceList {
       changed = true;
     }
     if (changed) setShared("space.colors", colors);
-    return this.grouped(t, collapsed, sp, ms, colors);
+    return this.grouped(t, collapsed, ordinary, ms, colors);
   }
 }
