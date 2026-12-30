@@ -94,6 +94,9 @@ func (r *runner) list(tasks []app.TaskView) {
 
 func (r *runner) show(v app.TaskView) {
 	head := v.Key
+	if v.Archived {
+		head += " [" + i18n.T("Archived") + "]"
+	}
 	if v.Project != "" {
 		head += " [" + v.Project + "]"
 	}

@@ -54,8 +54,11 @@ func TestMigrateFromEveryVersion(t *testing.T) {
 			}
 			stmts := []string{
 				fmt.Sprintf("PRAGMA user_version = %d", v),
-				`INSERT INTO tasks (local_key, ticket, title, profile, rank, last_activity, created_at, updated_at)
-				 VALUES ('L-9', 'PROJ-1', 'Task', 'work', 1, '2026-12-01T10:00:00Z', '2026-12-01T10:00:00Z', '2026-12-01T10:00:00Z')`,
+				`INSERT INTO tasks (local_key, ticket, title, profile, status, rank, last_activity, created_at, updated_at)
+				 VALUES ('L-9', 'PROJ-1', 'Task', 'work', 'done', 1, '2026-12-01T10:00:00Z', '2026-12-01T10:00:00Z', '2026-12-01T10:00:00Z')`,
+			}
+			if v >= 6 {
+				stmts = append(stmts, `UPDATE task_counters SET last_number = 9 WHERE prefix = 'L'`)
 			}
 			for _, q := range stmts {
 				if _, err := old.Exec(q); err != nil {
@@ -93,7 +96,7 @@ func TestMigrateFromEveryVersion(t *testing.T) {
 			}); err != nil {
 				t.Fatal(err)
 			}
-			if task.LocalKey != "L-9" || task.Title != "Task" || task.Profile != "work" || task.Dir != "" || task.SessionTerminal != "" || task.TicketStatus != "" {
+			if task.Archived || task.Status != "done" || task.LocalKey != "L-9" || task.Title != "Task" || task.Profile != "work" || task.Dir != "" || task.SessionTerminal != "" || task.TicketStatus != "" {
 				t.Fatalf("task after migration: %+v", task)
 			}
 		})

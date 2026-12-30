@@ -53,6 +53,19 @@ Click Planner or a subtask suffix to select its Space. A single subtask still ha
 when the Planner is closed. In a narrow sidebar, hover over a key for the full title.
 Grouping only changes the list. It leaves Spaces, tabs and worktrees in place.
 
+### Archive completed tasks
+
+Run `tq archive TASK-1 TASK-2` with the exact keys you selected. If any task is missing,
+already archived or no longer in Done, the whole batch fails. Use `tq list --archived` to
+browse the archive and `tq restore TASK-1` to return a task to Done. Both operations preserve
+history, project links, files, tabs and worktrees. Use `tq reopen` after restoring to resume work.
+
+For the board mod, `tq board --all` includes visible Done tasks and excludes the archive.
+`tq board --archived` returns the same JSON structure with only archived tasks. Each task has
+a boolean `archived` field and keeps `status: "done"` while archived. With `--json`, archive
+and restore return `{"keys":["TASK-1"],"archived":true}` or the same object with `false` on
+restore. On failure, read `error.message` and refresh the board before selecting keys again.
+
 ### Start a project
 
 ```sh

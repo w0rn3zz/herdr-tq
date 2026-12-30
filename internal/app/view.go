@@ -91,6 +91,7 @@ type TaskView struct {
 	Title          string           `json:"title"`
 	Profile        string           `json:"profile"`
 	Status         model.TaskStatus `json:"status"`
+	Archived       bool             `json:"archived"`
 	PausedUntil    *time.Time       `json:"paused_until,omitempty"`
 	PauseReason    string           `json:"pause_reason,omitempty"`
 	LastActivity   time.Time        `json:"last_activity"`
@@ -163,7 +164,7 @@ func (a *App) taskView(tx *store.Tx, t store.Task) (TaskView, error) {
 	}
 	v := TaskView{
 		Tags: tags,
-		Key:  t.Key(), LocalKey: t.LocalKey, StatusTitle: t.Status.Title(), Ticket: t.Ticket, Title: t.Title, Project: t.Project, Profile: t.Profile, Status: t.Status,
+		Key:  t.Key(), LocalKey: t.LocalKey, StatusTitle: t.Status.Title(), Ticket: t.Ticket, Title: t.Title, Project: t.Project, Profile: t.Profile, Status: t.Status, Archived: t.Archived,
 		PausedUntil: t.PausedUntil, PauseReason: t.PauseReason, LastActivity: t.LastActivity, TicketStatus: t.TicketStatus,
 		Subtasks: []SubView{}, Checklist: []CheckView{}, Requests: requests, LoosePRs: []store.PR{},
 	}

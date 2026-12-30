@@ -24,6 +24,14 @@ func (a *App) Show(ctx context.Context, taskRef string) (TaskView, error) {
 }
 
 func (a *App) Board(ctx context.Context, includeDone bool) (BoardView, error) {
+	return a.board(ctx, func(tx *store.Tx) ([]store.Task, error) { return tx.Tasks(includeDone) })
+}
+
+func (a *App) ArchiveBoard(ctx context.Context) (BoardView, error) {
+	return a.board(ctx, (*store.Tx).ArchivedTasks)
+}
+
+func (a *App) board(ctx context.Context, load func(*store.Tx) ([]store.Task, error)) (BoardView, error) {
 	out := BoardView{
 		GeneratedAt:   a.store.Now(),
 		PlannerTitle:  i18n.T("Planner"),
@@ -56,7 +64,7 @@ func (a *App) Board(ctx context.Context, includeDone bool) (BoardView, error) {
 		if err != nil {
 			return err
 		}
-		tasks, err := tx.Tasks(includeDone)
+		tasks, err := load(tx)
 		if err != nil {
 			return err
 		}
