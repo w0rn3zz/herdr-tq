@@ -78,7 +78,7 @@ func (w *Watcher) Once(ctx context.Context) (Status, error) {
 	defer unlock()
 
 	st := Status{StartedAt: w.Now(), Errors: []string{}, PRsAt: w.load().PRsAt}
-	targets, err := w.App.WatchTargets(ctx)
+	targets, err := w.App.PRWatchTargets(ctx)
 	if err != nil {
 		return st, err
 	}

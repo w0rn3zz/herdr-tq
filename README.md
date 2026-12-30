@@ -279,6 +279,14 @@ flowchart LR
 
 Without adapters tq still works — you move subtasks past the PR yourself. With them the watcher does it.
 
+While a task is in progress, the PR adapter keeps checking linked open PRs even after a subtask
+reaches Done. It uses the links only. These updates never move the finished subtask or restart its agents.
+An open PR requires a reason to close the task. A merge or decline clears that requirement, and a failed
+poll leaves the last known state in effect.
+
+Without a PR adapter, the CLI and board still show saved PR links and states. PRs do not count as
+remaining work, so you can close the task without a reason once the other requirements are met.
+
 | Facts | Built-in | Needs |
 |---|---|---|
 | PRs, CI, review threads | `gitlab`, `github` | `glab` / `gh` logged in |

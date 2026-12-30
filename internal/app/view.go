@@ -176,12 +176,13 @@ func (a *App) taskView(tx *store.Tx, t store.Task) (TaskView, error) {
 	if tpl := a.cfg.Profiles[t.Profile].TicketURL; tpl != "" && t.Ticket != "" {
 		v.TicketURL = strings.ReplaceAll(tpl, "{key}", url.PathEscape(t.Ticket))
 	}
+	_, trackPRs := a.cfg.Adapters[config.AdapterPRs]
 	var prs []model.OpenPR
 	for _, p := range allPRs {
 		if p.Sub == "" {
 			v.LoosePRs = append(v.LoosePRs, p)
 		}
-		if p.State == "open" {
+		if trackPRs && p.State == "open" {
 			prs = append(prs, model.OpenPR{Repo: p.Repo, Number: p.Number, Sub: p.Sub})
 		}
 	}

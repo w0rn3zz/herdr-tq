@@ -272,3 +272,42 @@ func clone(t *testing.T) string {
 	}
 	return dir
 }
+
+func TestDoneTargetsOnlyLinkedOpenPRs(t *testing.T) {
+	ctx := context.Background()
+	me, w := setup(t)
+	must(me.NewTask(ctx, "", "PROJ-1", ""))(t)
+	for _, suffix := range []string{"a", "b"} {
+		must(me.AddSub(ctx, "PROJ-1", app.SubSpec{Suffix: suffix, Title: suffix, Repo: clone(t)}))(t)
+		must(me.MoveSub(ctx, "PROJ-1", suffix, "Dev", ""))(t)
+	}
+	const url = "https://git.example.com/team/svc/pull/1"
+	pr := facts.PRFact{Sub: "a", Repo: "team/svc", Number: 1, URL: url, State: "open"}
+	w.PRs = fakePRs{"PROJ-1": {
+		pr,
+		{Sub: "a", Repo: "team/svc", Number: 2, URL: "https://git.example.com/team/svc/pull/2", State: "merged"},
+	}}
+	must(w.Once(ctx))(t)
+	for _, suffix := range []string{"a", "b"} {
+		must(me.MoveSub(ctx, "PROJ-1", suffix, "Done", ""))(t)
+	}
+	if subs := must(w.App.WatchTargets(ctx))(t)[0].Subs; len(subs) != 0 {
+		t.Fatalf("Done leaked to other adapters: %+v", subs)
+	}
+	subs := must(w.App.PRWatchTargets(ctx))(t)[0].Subs
+	if len(subs) != 1 || subs[0].Suffix != "a" || subs[0].Clone != "" || subs[0].Branch != "" ||
+		len(subs[0].PRs) != 1 || subs[0].PRs[0].URL != url {
+		t.Fatalf("expected only the open link: %+v", subs)
+	}
+	must(me.CloseTask(ctx, "PROJ-1", "stop watching"))(t)
+	if targets := must(w.App.PRWatchTargets(ctx))(t); len(targets) != 0 {
+		t.Fatalf("watching closed task: %+v", targets)
+	}
+	must(me.ReopenTask(ctx, "PROJ-1"))(t)
+	pr.State = "declined"
+	w.PRs = fakePRs{"PROJ-1": {pr}}
+	must(w.Once(ctx))(t)
+	if subs := must(w.App.PRWatchTargets(ctx))(t)[0].Subs; len(subs) != 0 {
+		t.Fatalf("still polling a declined PR: %+v", subs)
+	}
+}
