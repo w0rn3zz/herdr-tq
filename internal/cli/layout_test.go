@@ -11,6 +11,7 @@ import (
 )
 
 const spacesBlock = `{"type":"block","id":"spaces","content":{"mod":"sheet-side","props":{"part":"spaces","extra":true}}}`
+const implicitSpaces = `{"type":"block","content":{"mod":"sheet-side"}}`
 const mainLayout = `{"type":"row","children":[{"type":"column","children":[` + spacesBlock + `,
  {"type":"block","content":{"mod":"sheet-side","props":{"part":"agents"}}}]}],"options":{"label":"Spaces"}}`
 
@@ -66,6 +67,39 @@ func TestInstallLayout(t *testing.T) {
 	}
 }
 
+func TestInstallImplicitSpaces(t *testing.T) {
+	const menu = `{"type":"block","content":{"mod":"sheet-side","props":{"menu":"space"}}}`
+	for _, block := range []string{
+		implicitSpaces,
+		`{"type":"block","content":{"mod":"sheet-side","props":{}}}`,
+		`{"type":"block","content":{"mod":"sheet-side","props":{"part":null}}}`,
+		`{"type":"block","content":{"mod":"sheet-side","props":{"menu":false}}}`,
+	} {
+		home := t.TempDir()
+		dir := filepath.Join(home, "layouts")
+		if err := os.Mkdir(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writeFixture(t, filepath.Join(dir, "main.json"), `{"type":"row","children":[`+menu+","+block+"]}")
+		if created, err := installLayout(home); err != nil || !created {
+			t.Fatalf("%s: created %v, error %v", block, created, err)
+		}
+		data, err := os.ReadFile(filepath.Join(dir, "tq.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var layout struct {
+			Children []struct{ Content struct{ Mod string } }
+		}
+		if err := json.Unmarshal(data, &layout); err != nil {
+			t.Fatal(err)
+		}
+		if len(layout.Children) != 2 || layout.Children[0].Content.Mod != "sheet-side" || layout.Children[1].Content.Mod != "tq-spaces" {
+			t.Fatalf("unexpected layout: %s", data)
+		}
+	}
+}
+
 func TestInstallLayoutRetry(t *testing.T) {
 	home := t.TempDir()
 	dir := filepath.Join(home, "layouts")
@@ -73,7 +107,12 @@ func TestInstallLayoutRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	shared := filepath.Join(home, "shared.json")
-	for _, layout := range []string{"{", "{}", `{"children":[` + spacesBlock + "," + spacesBlock + "]}", mainLayout} {
+	for _, layout := range []string{
+		"{", "{}",
+		`{"children":[` + spacesBlock + "," + spacesBlock + "]}",
+		`{"children":[` + implicitSpaces + "," + spacesBlock + "]}",
+		mainLayout,
+	} {
 		writeFixture(t, filepath.Join(dir, "main.json"), layout)
 		state := "{}"
 		if layout == mainLayout {

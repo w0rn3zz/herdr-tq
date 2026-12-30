@@ -51,11 +51,24 @@ func installLayout(home string) (bool, error) {
 	return true, nil
 }
 
+func isSpacesPart(props map[string]any) bool {
+	// sheet-side handles menus before applying the default part.
+	menu := props["menu"]
+	if number, ok := menu.(json.Number); ok {
+		menu, _ = number.Float64()
+	}
+	switch menu {
+	case nil, false, "", 0.0:
+		return props["part"] == nil || props["part"] == "spaces"
+	}
+	return false
+}
+
 func replaceSpaces(node map[string]any) int {
 	count := 0
 	content, _ := node["content"].(map[string]any)
 	props, _ := content["props"].(map[string]any)
-	if node["type"] == "block" && content["mod"] == "sheet-side" && props["part"] == "spaces" {
+	if node["type"] == "block" && content["mod"] == "sheet-side" && isSpacesPart(props) {
 		content["mod"] = "tq-spaces"
 		count++
 	}
