@@ -114,6 +114,7 @@ export class SpaceList {
       for (const state of Object.values(this.reconnecting)) state.busy = false;
     } catch { this.reconnecting = {}; }
     try { this.folded = new Set(JSON.parse(localStorage.getItem("machines.folded") ?? "[]")); } catch { this.folded = new Set(); }
+    try { this.foldedTasks = new Set(JSON.parse(localStorage.getItem("tasks.folded") ?? "[]")); } catch { this.foldedTasks = new Set(); }
     this.bindings = new TaskBindings();
     if (checking()) return;
     this.bindings.refresh(cx);
@@ -353,8 +354,8 @@ export class SpaceList {
         this.shown.add(w.id);
       return { w, i, g: this.git[key] ?? null, binding: this.bindings.bySpace.get(w.id) };
     });
-    const mains = new Set(list.filter((r) => r.g && !r.g.linked).map((r) => r.g.repo));
-    const nested = (r) => r.g?.linked && mains.has(r.g.repo);
+    const mains = new Set(list.filter((r) => !r.binding && r.g && !r.g.linked).map((r) => r.g.repo));
+    const nested = (r) => !r.binding && r.g?.linked && mains.has(r.g.repo);
     const worktrees = new Map();
     for (const r of list) {
       if (!nested(r)) continue;
@@ -366,7 +367,7 @@ export class SpaceList {
     for (const r of list) {
       if (nested(r)) continue;
       out.push({ ...r, tree: false });
-      if (!r.g || r.g.linked || placed.has(r.g.repo)) continue;
+      if (r.binding || !r.g || r.g.linked || placed.has(r.g.repo)) continue;
       placed.add(r.g.repo);
       for (const k of worktrees.get(r.g.repo) ?? []) out.push(k);
     }
@@ -375,7 +376,14 @@ export class SpaceList {
     const order = sp.map(w => w.id);
     const target = out.map(r => r.w.id);
     const key = JSON.stringify([order, target, ms]);
-    if (order.every((id, i) => id === target[i])) {
+    // Keep ordinary worktree moves within runs of unbound Spaces so they cannot shift a task Space.
+    let start = 0;
+    const crossesTask = out.some(({ binding, i }, index) => {
+      if (!binding) return i < start;
+      start = index + 1;
+      return i !== index;
+    });
+    if (this.bindings.launching || !this.bindings.covers(sp) || crossesTask || order.every((id, i) => id === target[i])) {
       this.ordering = null;
     } else if (this.ordering?.key !== key || this.orderingDue(now, ms)) {
       const moved = new Set();
@@ -392,6 +400,71 @@ export class SpaceList {
     return out.filter(r => this.shown.has(r.w.id));
   }
 
+  taskRows(rows) {
+    const groups = new Map();
+    const result = [];
+    for (const row of rows) {
+      if (!row.binding) {
+        result.push(row);
+        continue;
+      }
+      const { key, title, role } = row.binding;
+      let group = groups.get(key);
+      if (!group) {
+        const id = JSON.stringify([row.w.machine ?? null, key]);
+        group = {
+          id, key, title: title ? key + " · " + title : key,
+          folded: this.foldedTasks.has(id), members: [],
+        };
+        groups.set(key, group);
+        result.push(group);
+      }
+      if (role === "planner") group.members.unshift(row);
+      else group.members.push(row);
+      if (group.folded && row.w.active) group.active = true;
+    }
+    return result.flatMap(r => r.members && !r.folded ? [r, ...r.members] : [r]);
+  }
+
+  taskHeader(group, t, narrow) {
+    const { id, key, title, folded, active, members } = group;
+    const count = String(members.length);
+    const arrow = svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(narrow ? 9 : 12).flex_none();
+    const header = (narrow ? v_flex() : h_flex()).id("task-" + id).h(narrow ? 34 : 28)
+      .flex_none().px(narrow ? 2 : 8).gap(narrow ? 0 : 5)
+      .items_center().rounded(6).cursor_pointer().text_size(narrow ? 10 : 12).font_medium()
+      .text_color(t.foreground).tooltip(title + " · " + count)
+      .when(active, el => el.bg(t.selected))
+      .when(!active, el => el.hover(s => s.bg(t.hover)))
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => {
+        folded ? this.foldedTasks.delete(id) : this.foldedTasks.add(id);
+        this.save("tasks.folded", [...this.foldedTasks]);
+        cx.notify();
+      });
+    if (narrow) {
+      return header.justify_center()
+        .child(div().w_full().truncate().child(key))
+        .child(h_flex().items_center().gap(2).child(arrow).when(folded, el => el.child(count)));
+    }
+    return header.child(arrow)
+      .child(div().min_w(0).flex_1().truncate().child(title))
+      .when(folded, el => el.child(div().flex_none().child(count)));
+  }
+
+  taskSpace({ w, binding }, t, narrow) {
+    const label = binding.role === "planner" ? this.bindings.plannerTitle : binding.suffix;
+    return h_flex().id("space-" + w.id).h(26).flex_none().rounded(6).items_center()
+      .px(narrow ? 2 : 8).when(!narrow, el => el.pl(25)).cursor_pointer()
+      .text_size(narrow ? 11 : 13).text_color(w.active ? t.foreground : t.muted)
+      .when(w.active, el => el.bg(t.selected))
+      .when(!w.active, el => el.hover(s => s.bg(t.hover)))
+      .tooltip(binding.key + " · " + label)
+      .on_click(() => run("space.select", { id: w.id }))
+      .on_mouse_down("right", () => this.menu(w))
+      .child(div().min_w(0).flex_1().truncate().child(label));
+  }
+
   // The rows, under a header per machine once one isn't this computer.
   grouped(t, collapsed, sp, ms, colors) {
     const key = this.bindings.currentProject();
@@ -399,6 +472,8 @@ export class SpaceList {
     const rows = key ? ordered.filter(r => (r.binding?.project || "*") === key) : ordered;
     const fromIndex = this.pressed === null ? -1 : sp.findIndex(s => s.id === this.pressed);
     const draw = r => {
+      if (r.members) return this.taskHeader(r, t, collapsed);
+      if (r.binding) return this.taskSpace(r, t, collapsed);
       const fill = markFill(t, colors[r.w.id]);
       return collapsed ? this.compact(r, t, fill) : this.row(r, t, fill, fromIndex, sp);
     };
@@ -415,8 +490,9 @@ export class SpaceList {
     const loadingRow = m => h_flex().id(`machine-loading-${m ?? "local"}`).h(28).flex_none().px(collapsed ? 0 : 8).items_center().when(collapsed, el => el.justify_center()).text_size(12).text_color(t.dim).child(collapsed ? "…" : "Loading…");
     if (!remote.length) {
       if (loading(null) && !rows.length) return [loadingRow(null)];
-      this.activeAt = rows.findIndex(r => r.w.active);
-      return rows.map(draw);
+      const items = this.taskRows(rows);
+      this.activeAt = items.findIndex(r => r.active || r.w?.active);
+      return items.map(draw);
     }
     const machineNames = [null, ...remote];
     return machineNames.flatMap((m) => {
@@ -473,8 +549,9 @@ export class SpaceList {
             .text_size(11).text_color(t.foreground).bg(t.raised).cursor_pointer().hover(s => s.bg(t.hover))
             .on_click((_e, cx) => { cx.stop_propagation(); cx.write_to_clipboard(login); this.copiedLogin = login; cx.notify(); })
             .child(this.copiedLogin === login ? "Copied" : "Copy")))] : [];
-      const items = [cell(head), ...guidance, ...(folded ? [] : mine.length ? mine.map(draw) : [loading(m) ? loadingRow(m) : cell(empty)])];
-      const first = folded ? -1 : mine.findIndex(r => r.w.active);
+      const visible = folded ? [] : this.taskRows(mine);
+      const items = [cell(head), ...guidance, ...(folded ? [] : mine.length ? visible.map(draw) : [loading(m) ? loadingRow(m) : cell(empty)])];
+      const first = visible.findIndex(r => r.active || r.w?.active);
       if (first >= 0) this.activeAt = before + 1 + guidance.length + first;
       before += items.length;
       return items;

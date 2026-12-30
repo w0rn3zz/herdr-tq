@@ -26,6 +26,7 @@ func (a *App) Show(ctx context.Context, taskRef string) (TaskView, error) {
 func (a *App) Board(ctx context.Context, includeDone bool) (BoardView, error) {
 	out := BoardView{
 		GeneratedAt:   a.store.Now(),
+		PlannerTitle:  i18n.T("Planner"),
 		ProjectTitles: map[string]string{"": i18n.T("All projects"), "*": i18n.T("No project")},
 		Language:      i18n.Language(),
 		Columns:       model.StageColumns(a.cfg.Routes, []string{a.cfg.DefaultRoute}),
