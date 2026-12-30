@@ -1,4 +1,4 @@
-import { exec, home, readTextFile } from "herdr";
+import { exec, home, readTextFile, spaces } from "herdr";
 
 function indexTasks(tasks) {
   const bySpace = new Map();
@@ -15,6 +15,7 @@ function indexTasks(tasks) {
 export class TaskBindings {
   constructor() {
     this.bySpace = new Map();
+    this.checkedSpaces = new Set();
     this.projects = [];
     this.titles = {};
     this.project = "";
@@ -39,14 +40,22 @@ export class TaskBindings {
     return this.totals;
   }
 
+  covers(open) {
+    return open.every(s => this.checkedSpaces.has(s.id));
+  }
+
   refresh(cx) {
     if (this.loading) return;
+    // A Space that appears during the request needs its own snapshot before Git can reorder it.
+    const open = spaces();
+    const hasNewSpaces = !this.covers(open);
+    const ids = open.map(s => s.id);
     this.loading = true;
     cx.spawn(async cx => {
       try {
         // Read before the snapshot so a concurrent write triggers another load.
         const marker = await readTextFile(`${this.dataDir}/changed`).catch(() => null);
-        if (marker === this.marker && Date.now() < this.nextLoad) return;
+        if (!hasNewSpaces && marker === this.marker && Date.now() < this.nextLoad) return;
         const saved = await readTextFile(`${home()}/.config/tq/bin`).catch(() => null);
         const bin = saved?.trim() || `${home()}/.local/bin/tq`;
         const result = await exec(bin, ["board", "--all"], { timeout: 15000 });
@@ -58,7 +67,8 @@ export class TaskBindings {
         this.marker = board.data_dir === this.dataDir ? marker : undefined;
         this.dataDir = board.data_dir || this.dataDir;
         this.nextLoad = Date.now() + 60000;
-        if (signature === this.signature) return;
+        this.checkedSpaces = new Set(ids);
+        if (!hasNewSpaces && signature === this.signature) return;
         this.signature = signature;
         this.bySpace = bySpace;
         this.projects = projects;

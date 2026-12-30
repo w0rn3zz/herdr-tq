@@ -383,7 +383,7 @@ export class SpaceList {
       start = index + 1;
       return i !== index;
     });
-    if (!this.bindings.signature || crossesTask || order.every((id, i) => id === target[i])) {
+    if (!this.bindings.covers(sp) || crossesTask || order.every((id, i) => id === target[i])) {
       this.ordering = null;
     } else if (this.ordering?.key !== key || this.orderingDue(now, ms)) {
       const moved = new Set();

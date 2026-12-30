@@ -42,7 +42,8 @@ function start() {
   view.init({}, cx);
   view.spaces.persist = true;
   Object.assign(view.spaces.bindings, {
-    bySpace: indexTasks(tasks), signature: "loaded", plannerTitle: "Planner", projects: [{ key: "one", name: "One" }],
+    bySpace: indexTasks(tasks), checkedSpaces: new Set(open.map(s => s.id)),
+    plannerTitle: "Planner", projects: [{ key: "one", name: "One" }],
   });
   view.spaces.git['[null,"ordinary"]'] = { repo: "repo", name: "Same", branch: "main" };
   view.spaces.git['[null,"test"]'] = { repo: "repo", linked: true };
@@ -101,3 +102,41 @@ assert.deepEqual(commands, []);
 open = [dev, linked, ordinary];
 view.spaces.ordered(open, []);
 assert.deepEqual(commands, [["space.move", { id: "ordinary", index: 2 }]]);
+
+commands.length = 0;
+const readTextFile = async () => "unchanged";
+let result, pending, notifications = 0;
+const exec = async () => result;
+const refreshCx = { spawn(fn) { pending = fn(refreshCx); }, notify() { notifications++; } };
+const snapshot = tasks => ({ code: 0, stdout: JSON.stringify({ tasks, data_dir: "/home/.local/share/tq" }) });
+open = [ordinary, { id: "unrelated", folder: "unrelated" }];
+const list = new SpaceList(cx, false);
+list.git = view.spaces.git;
+result = snapshot([]);
+list.bindings.refresh(refreshCx);
+open.push(linked);
+await pending;
+list.ordered(open, []);
+assert.deepEqual(commands, [], "a snapshot started before the agent appeared cannot authorize a move");
+
+result = { code: 1 };
+list.bindings.refresh(refreshCx);
+await pending;
+list.ordered(open, []);
+assert.deepEqual(commands, [], "a failed refresh must leave moves blocked");
+
+result = snapshot([{ key: "C", subtasks: [{ suffix: "late", space: linked.id }] }]);
+list.bindings.refresh(refreshCx);
+await pending;
+assert.equal(list.ordered(open, [])[2].binding.key, "C");
+assert.deepEqual(commands, []);
+
+open = [ordinary, open[1], { ...linked, id: "plain" }];
+list.ordered(open, []);
+assert.deepEqual(commands, []);
+notifications = 0;
+list.bindings.refresh(refreshCx);
+await pending;
+assert.equal(notifications, 1, "unchanged bindings must still wake the list for a new ordinary Space");
+list.ordered(open, []);
+assert.deepEqual(commands, [["space.move", { id: "plain", index: 2 }]]);
