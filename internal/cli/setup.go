@@ -18,7 +18,7 @@ import (
 	"go.asvdev.tech/herdr-tq/skills"
 )
 
-// runSetup is a repeatable install: config (if missing), board mod in Herdr app, environment checks.
+// runSetup is a repeatable install: config (if missing), Herdr mods, environment checks.
 // Tuning the config to the person is the tq skill's job; the caller enables the watcher.
 func runSetup(paths config.Paths, from string, out *strings.Builder) (ok bool) {
 	ok = true
@@ -108,16 +108,43 @@ func runSetup(paths config.Paths, from string, out *strings.Builder) (ok bool) {
 		line(true, i18n.T("the board runs %s", bin))
 	}
 
-	dest, linked, note, err := installMod()
+	appHome, err := herdrHome()
+	if err != nil {
+		line(false, i18n.T("board mod: %v", err))
+		return ok
+	}
+	dest, linked, err := installMod(appHome, "tq-board")
 	switch {
 	case err != nil:
 		line(false, i18n.T("board mod: %v", err))
 	case linked:
 		line(true, i18n.T("board mod is a symlink to the sources, leaving it alone: %s", dest))
-	case note != "":
-		line(true, i18n.T("board mod installed: %s; %s", dest, note))
 	default:
-		line(true, i18n.T("board mod installed: %s — %s opens it over any space", dest, boardKey))
+		if note := bindBoardKey(appHome); note != "" {
+			line(true, i18n.T("board mod installed: %s; %s", dest, note))
+		} else {
+			line(true, i18n.T("board mod installed: %s — %s opens it over any space", dest, boardKey))
+		}
+	}
+
+	dest, linked, err = installMod(appHome, "tq-spaces")
+	if err != nil {
+		line(false, i18n.T("Spaces mod: %v", err))
+		return ok
+	}
+	if linked {
+		line(true, i18n.T("Spaces mod is a symlink to the sources, leaving it alone: %s", dest))
+	} else {
+		line(true, i18n.T("Spaces mod installed: %s", dest))
+	}
+	created, err = installLayout(appHome)
+	switch {
+	case err != nil:
+		line(false, i18n.T("tq layout: %v", err))
+	case created:
+		line(true, i18n.T("tq layout created and selected"))
+	default:
+		line(true, i18n.T("tq layout already exists, keeping the current selection"))
 	}
 	return ok
 }
@@ -175,28 +202,30 @@ func editorHint(cfg config.Config) string {
 	return i18n.T("no IDE chosen for the board and tq open to open subtask code: set editor in the config")
 }
 
-// installMod puts the mod into Herdr app, leaving a symlink alone: that is how a development copy is linked.
-// linked means dest is a symlink to the sources; note is about the hotkey.
-func installMod() (dest string, linked bool, note string, err error) {
+func herdrHome() (string, error) {
 	appHome := os.Getenv("HERDR_APP_HOME")
 	if appHome == "" {
 		home, err := os.UserHomeDir()
 		if err != nil {
-			return "", false, "", err
+			return "", err
 		}
 		appHome = filepath.Join(home, ".config", "herdr-app")
 	}
 	if _, err := os.Stat(appHome); err != nil {
-		return "", false, "", i18n.Errorf("Herdr app not found (%s) — install it and run setup again", appHome)
+		return "", i18n.Errorf("Herdr app not found (%s) — install it and run setup again", appHome)
 	}
-	dest = filepath.Join(appHome, "mods", "tq-board")
+	return appHome, nil
+}
+
+func installMod(appHome, name string) (dest string, linked bool, err error) {
+	dest = filepath.Join(appHome, "mods", name)
 	if fi, err := os.Lstat(dest); err == nil && fi.Mode()&os.ModeSymlink != 0 {
-		return dest, true, "", nil
+		return dest, true, nil
 	}
 	if err := os.MkdirAll(dest, 0o755); err != nil {
-		return "", false, "", err
+		return dest, false, err
 	}
-	err = fs.WalkDir(herdrapp.Mod, "tq-board", func(p string, d fs.DirEntry, err error) error {
+	err = fs.WalkDir(herdrapp.Mod, name, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
 		}
@@ -206,10 +235,7 @@ func installMod() (dest string, linked bool, note string, err error) {
 		}
 		return os.WriteFile(filepath.Join(dest, filepath.Base(p)), b, 0o644)
 	})
-	if err != nil {
-		return dest, false, "", err
-	}
-	return dest, false, bindBoardKey(appHome), nil
+	return dest, false, err
 }
 
 const (

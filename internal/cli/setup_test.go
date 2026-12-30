@@ -13,9 +13,10 @@ import (
 func TestInstallModAndConfig(t *testing.T) {
 	dir := t.TempDir()
 	app := filepath.Join(dir, "herdr-app")
-	if err := os.MkdirAll(app, 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(app, "layouts"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	writeFixture(t, filepath.Join(app, "layouts", "main.json"), mainLayout)
 	if err := os.WriteFile(filepath.Join(app, "keys.json"), []byte(`{"global":{"cmd-p":"mod.open:picker"}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -53,27 +54,45 @@ func TestInstallModAndConfig(t *testing.T) {
 		t.Errorf("board hotkey not bound or others overwritten: %s", keys)
 	}
 
+	spaces := filepath.Join(app, "mods", "tq-spaces")
+	for _, file := range []string{"main.js", "mod.json", "spaces.js"} {
+		if _, err := os.Stat(filepath.Join(spaces, file)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeFixture(t, filepath.Join(spaces, "main.js"), "old")
+	writeFixture(t, filepath.Join(app, "shared.json"), `{"layout":"main"}`)
 	out.Reset()
 	runSetup(paths, "", &out)
 	if !strings.Contains(out.String(), "config already exists") {
 		t.Errorf("repeated setup must leave the config alone:\n%s", out.String())
 	}
 
-	// A symlink is a development copy; setup does not overwrite it.
-	mods := filepath.Join(app, "mods", "tq-board")
-	os.RemoveAll(mods)
-	src := t.TempDir()
-	if err := os.Symlink(src, mods); err != nil {
-		t.Fatal(err)
+	if b, err := os.ReadFile(filepath.Join(spaces, "main.js")); err != nil || !strings.Contains(string(b), "SpaceList") {
+		t.Fatalf("Spaces update: %v", err)
 	}
-	if _, linked, _, err := installMod(); err != nil || !linked {
-		t.Errorf("symlink: %v %v", linked, err)
+	if b, err := os.ReadFile(filepath.Join(app, "shared.json")); err != nil || string(b) != `{"layout":"main"}` {
+		t.Fatalf("selection changed: %s %v", b, err)
+	}
+	for _, name := range []string{"tq-board", "tq-spaces"} {
+		mods := filepath.Join(app, "mods", name)
+		os.RemoveAll(mods)
+		src := t.TempDir()
+		if err := os.Symlink(src, mods); err != nil {
+			t.Fatal(err)
+		}
+		if _, linked, err := installMod(app, name); err != nil || !linked {
+			t.Errorf("symlink: %v %v", linked, err)
+		}
+		if files, err := os.ReadDir(src); err != nil || len(files) != 0 {
+			t.Errorf("wrote through %s symlink: %v", name, err)
+		}
 	}
 }
 
 func TestInstallModWithoutHerdrApp(t *testing.T) {
 	t.Setenv("HERDR_APP_HOME", filepath.Join(t.TempDir(), "nope"))
-	if _, _, _, err := installMod(); err == nil || !strings.Contains(err.Error(), "Herdr app not found") {
+	if _, err := herdrHome(); err == nil || !strings.Contains(err.Error(), "Herdr app not found") {
 		t.Errorf("expected a clear error: %v", err)
 	}
 }

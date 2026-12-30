@@ -4,6 +4,10 @@ tq is a CLI and a board. The model and rules live in `tq`; the config is `~/.con
 the board in Herdr app calls the CLI. Details: `tq help`, comments in the config, `tq init --example`
 (the built-in example with comments).
 
+Start Herdr once before `tq setup`. Setup installs `tq-board` and `tq-spaces`, and selects
+the `tq` layout only when creating it from `main`. To restore the stock sidebar, run
+`herdr-app do layout.switch --name main`. Updates preserve the selected layout and mod symlinks.
+
 Talk to the person in their language. Ask one block at a time, propose a default, edit the config only
 after "ok". After every edit run `tq list` — it loads the config and shows an error right away (unknown
 keys are errors too).
