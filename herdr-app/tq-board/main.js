@@ -1050,7 +1050,7 @@ export default class Board extends View {
     const close = (cx) => this.closePicker(cx);
     const rows = visible.map((tag) => {
       const on = selected.has(tag.id);
-      return h_flex().gap(6).items_center()
+      return h_flex().flex_none().gap(6).items_center()
         .child(h_flex().id("tag-option-" + tag.id).flex_1().min_w(0).gap(8).px(8).h(30).rounded(6).items_center()
           .bg(on ? t.selected : t.surface).cursor_pointer().hover((s) => s.bg(t.hover))
           .on_click((_e, cx) => {
