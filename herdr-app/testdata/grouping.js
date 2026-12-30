@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 const saved = new Map(), commands = [], scrolls = [];
 const localStorage = { getItem: key => saved.get(key), setItem: (key, value) => saved.set(key, value) };
 const ScrollHandle = { new: () => ({ scroll_to_item: index => scrolls.push(index) }) };
+const menus = [];
+const openOverlay = overlay => menus.push(overlay.props);
 const run = (...args) => commands.push(args);
 const home = () => "/home", checking = () => true, layoutOptions = () => ({});
 const panes = () => [], machines = () => [], shared = () => ({}), setShared = () => {};
@@ -25,6 +27,7 @@ function div() {
       if (name in obj) return obj[name];
       return (...args) => {
         if (name === "when" && args[0]) args[1](el);
+        if (name === "on_mouse_down") obj.mouseDown = args;
         if (name === "child" && typeof args[0] !== "string") obj.nodes.push(args[0]);
         if (name === "child") obj.text.push(...(typeof args[0] === "string" ? [args[0]] : args[0].text));
         if (name === "children" && obj.props.id === "sheet-spaces") rows = args[0];
@@ -36,7 +39,12 @@ function div() {
   values.props = {};
   return el;
 }
-const h_flex = div, v_flex = div, svg = div;
+const h_flex = div, v_flex = div;
+function svg(path) {
+  const icon = div();
+  icon.props.svg = path;
+  return icon;
+}
 function start() {
   const view = new TQSpaces();
   view.init({}, cx);
@@ -51,16 +59,16 @@ function start() {
 }
 let view = start();
 const graphite = {
-  foreground: "#eeeeef", muted: "#aaa", selected: "#ffffff17",
+  foreground: "#eeeeef", muted: "#aaa", selected: "#ffffff17", hover: "#303030", border: "#555555",
   ansi1: "#dc8c95", ansi2: "#a6bd91", ansi3: "#d8be87", ansi4: "#96b2d7", ansi5: "#b5a2ce", ansi6: "#8cbdc3",
 };
 const paper = {
-  foreground: "#1b1b1e", selected: "#00000012",
+  foreground: "#1b1b1e", muted: "#555555", selected: "#00000012", hover: "#eeeeee", border: "#cccccc",
   ansi1: "#c62a2a", ansi2: "#1a7f37", ansi3: "#8f5d00", ansi4: "#1f62d0", ansi5: "#7a45c8", ansi6: "#0f6f74",
 };
-function draw(project = "", narrow = false) {
+function draw(project = "", narrow = false, theme = graphite) {
   view.spaces.bindings.project = project;
-  view.spaceList(graphite, narrow, false, narrow ? 40 : 260);
+  view.spaceList(theme, narrow, false, narrow ? 40 : 260);
   return rows.map(r => r.text.join(""));
 }
 const click = i => rows[i].props.on_click({}, cx);
@@ -91,6 +99,61 @@ assert.deepEqual(draw("one", true), ["A", "Planner", "code", "tests"]);
 assert.equal(scrolls.at(-1), 3);
 click(3);
 assert.deepEqual(commands.splice(0), [["space.select", { id: "test" }]]);
+
+function checkSelection(theme, active) {
+  for (const [i, row] of rows.slice(0, -1).entries()) {
+    assert.equal(row.props.bg, i === active ? theme.selected : undefined);
+    assert.equal("font_bold" in row.props, i === active);
+    if (i === active) assert.equal(row.props.hover, undefined);
+    else assert.equal(row.props.hover(div()).props.bg, theme.hover, row.props.id);
+  }
+  assert.equal(view.spaces.activeAt, active);
+}
+
+for (const theme of [graphite, paper]) {
+  for (const narrow of [false, true]) {
+    const render = () => draw("", narrow, theme);
+    const labels = render();
+    checkSelection(theme, 3);
+    for (const i of [1, 2, 3, 5]) {
+      const row = rows[i];
+      assert.equal(row.nodes.at(-1).text[0], labels[i]);
+      if (narrow) {
+        assert.equal(row.nodes.length, 1);
+        assert.equal(row.props.px, 2);
+        assert.equal(row.props.pl, undefined);
+      } else {
+        const [line, icon] = row.nodes;
+        assert.equal(line.props.w, 1);
+        assert.equal(line.props.bg, theme.border);
+        assert.ok(line.props.left < row.props.pl);
+        assert.equal(line.props.h, i === 3 || i === 5 ? row.props.h / 2 : row.props.h);
+        assert.equal(icon.props.svg, i === 1 ? "mods/tq-spaces/list.svg" : "mods/workspace-chrome/git-branch.svg");
+      }
+    }
+
+    for (const [index, id] of [[5, "other"], [1, "planner"], [3, "test"]]) {
+      const [button, handler] = rows[index].mouseDown;
+      assert.equal(button, "right");
+      handler();
+      assert.deepEqual(menus.splice(0), [{ menu: "space", space: id }]);
+      click(index);
+      assert.deepEqual(commands.splice(0), [["space.select", { id }]]);
+      for (const w of open) w.active = w.id === id;
+      render();
+      checkSelection(theme, index);
+
+      const header = index === 5 ? 4 : 0;
+      click(header);
+      assert.equal(render().length, labels.length - (header === 4 ? 1 : 3));
+      checkSelection(theme, header);
+      click(header);
+      assert.deepEqual(render(), labels);
+      checkSelection(theme, index);
+      assert.deepEqual(commands, []);
+    }
+  }
+}
 
 const title = "Long task name ".repeat(30);
 for (const theme of [graphite, paper]) {
