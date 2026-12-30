@@ -248,6 +248,9 @@ func TestBoardJSON(t *testing.T) {
 	if err := json.Unmarshal([]byte(mustRun(t, "board")), &b); err != nil {
 		t.Fatal(err)
 	}
+	if b.ProjectTitles[""] != "All projects" || b.ProjectTitles["*"] != "No project" {
+		t.Fatalf("project filter titles: %v", b.ProjectTitles)
+	}
 	if len(b.Tasks) != 2 || b.Tasks[0].Key != "PROJ-2" || !b.Tasks[0].Labels.Closable {
 		t.Fatalf("sorting: \"can be closed\" first; got %+v", b.Tasks)
 	}

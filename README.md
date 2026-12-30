@@ -38,6 +38,11 @@ visible in All projects. Restore a project from Archived projects.
 Create tasks with **+ New task**, through your agent, `tq new` or `tq import`. Click the project in a task's details
 to move it. Filtering the board never changes the CLI's current directory.
 
+The selector above Spaces shares the board's project. Counts include open Spaces linked by
+Herdr ID to planners and subtasks. Ordinary Spaces appear in both All projects and No project.
+Hiding an active Space leaves it focused and its agents running. The selection lives in
+`~/.config/tq/project-filter.json`, initially seeded from `board-ui.json`. Label filters stay on the board.
+
 ### Start a project
 
 ```sh

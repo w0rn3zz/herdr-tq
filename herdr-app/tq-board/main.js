@@ -1,6 +1,7 @@
+import { ProjectFilter } from "./project-filter.js";
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, TextView } from "gpui-base";
-import { exec, pickFolder, home, props, theme, settings, notify, watchFolder, window, run, readTextFile, writeTextFile, closeOverlay } from "herdr";
+import { checking, exec, pickFolder, home, props, theme, settings, notify, watchFolder, window, run, readTextFile, writeTextFile, closeOverlay } from "herdr";
 
 // The board is only a view: data comes from `tq board`, actions are tq commands. Transition rules live in tq.
 
@@ -358,6 +359,14 @@ export default class Board extends View {
     this.picking = null;
     this.renaming = null; // { ref, args }: whose title is being edited and by which tq command
     this.makeInputs();
+    if (checking()) return;
+    if (!this.demo) {
+      this.projectFilter = new ProjectFilter(cx, (key, cx) => {
+        if (this.project === key) return;
+        this.project = key;
+        cx.notify();
+      });
+    }
     this.loadUi(cx, p.view);
     this.reload(cx);
     this.watch(cx);
@@ -407,14 +416,13 @@ export default class Board extends View {
         const ui = JSON.parse(this.uiText ?? "{}");
         if (!forcedView && (ui.view === "tasks" || ui.view === "lanes")) this.view = ui.view;
         this.fullCols = ui.fullCols === true;
-        if (!this.sel && !this.demo && typeof ui.project === "string") this.project = ui.project;
         cx.notify();
       } catch { /* no file or a broken one: default view */ }
     });
   }
 
   saveUi(cx) {
-    const text = JSON.stringify({ view: this.view, fullCols: this.fullCols, project: this.project }) + "\n";
+    const text = JSON.stringify({ view: this.view, fullCols: this.fullCols }) + "\n";
     cx.spawn(async () => {
       try {
         await writeTextFile(this.uiFile, text, this.uiText);
@@ -427,6 +435,7 @@ export default class Board extends View {
   }
 
   async close() {
+    this.projectFilter?.close();
     this.watching?.cancel();
   }
 
@@ -499,6 +508,7 @@ export default class Board extends View {
           this.watching = watchFolder(this.dataDir);
           const paths = await this.watching;
           if (!paths.length) return;
+          if (this.projectFilter && paths.every(path => path === this.projectFilter.file)) continue;
         } catch {
           await cx.sleep(5000);
         }
@@ -603,14 +613,14 @@ export default class Board extends View {
     });
   }
 
-  select(cx, sel) {
+  select(cx, sel, redraw = true) {
     this.sel = sel;
     this.loadDescription(cx);
     this.pendingStage = null;
     this.editing = null;
     this.picking = null;
     this.renaming = null;
-    cx.notify();
+    if (redraw) cx.notify();
   }
 
   // Whole task as TOML (tq edit): tq opens the file in the configured IDE, "Apply" hands it back to tq.
@@ -811,7 +821,7 @@ export default class Board extends View {
 
   render(cx) {
     // The board opens without the keyboard (⌥1/⌥2, Esc need it): take it once the root tracks the handle.
-    if (!this.focusTaken) {
+    if (!this.focusTaken && !checking()) {
       this.focusTaken = true;
       cx.timer.after(0, () => { if (!this.modal) this.handle.focus(); });
     }
@@ -1085,9 +1095,11 @@ export default class Board extends View {
         if (this.currentProject() && this.currentProject() !== key) this.select(cx, null);
       });
     }
-    this.project = key;
-    this.select(cx, null);
-    this.saveUi(cx);
+    if (this.project !== key) {
+      this.project = key;
+      this.projectFilter?.save(key, cx);
+      this.select(cx, null, false);
+    }
     this.closePicker(cx);
   }
 
@@ -1136,7 +1148,7 @@ export default class Board extends View {
       if (args[0] === "new" || args[0] === "init") return this.pickProject(cx, r.body.key);
       if (args[0] === "archive" && this.project === r.body.key) {
         this.project = "";
-        this.saveUi(cx);
+        this.projectFilter?.save("", cx);
       }
       if (["color", "repo"].includes(args[0])) {
         picker.edit = r.body;

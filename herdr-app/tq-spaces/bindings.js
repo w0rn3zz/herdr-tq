@@ -15,8 +15,28 @@ function indexTasks(tasks) {
 export class TaskBindings {
   constructor() {
     this.bySpace = new Map();
+    this.projects = [];
+    this.titles = {};
+    this.project = "";
     this.dataDir = `${home()}/.local/share/tq`;
     this.nextLoad = 0;
+  }
+
+  currentProject() {
+    return this.project === "*" || this.projects.some(p => p.key === this.project) ? this.project : "";
+  }
+
+  counts(spaces) {
+    if (this.members?.size === spaces.length &&
+        spaces.every(s => this.members.get(s.id) === (this.bySpace.get(s.id)?.project || "*"))) return this.totals;
+    this.members = new Map();
+    this.totals = new Map([["", spaces.length]]);
+    for (const space of spaces) {
+      const key = this.bySpace.get(space.id)?.project || "*";
+      this.members.set(space.id, key);
+      this.totals.set(key, (this.totals.get(key) ?? 0) + 1);
+    }
+    return this.totals;
   }
 
   refresh(cx) {
@@ -32,10 +52,17 @@ export class TaskBindings {
         const result = await exec(bin, ["board", "--all"], { timeout: 15000 });
         if (result.code !== 0) return;
         const board = JSON.parse(result.stdout);
-        this.bySpace = indexTasks(board.tasks);
+        const bySpace = indexTasks(board.tasks);
+        const projects = (board.projects ?? []).filter(p => !p.archived);
+        const signature = JSON.stringify([[...bySpace], projects, board.project_titles]);
         this.marker = board.data_dir === this.dataDir ? marker : undefined;
         this.dataDir = board.data_dir || this.dataDir;
         this.nextLoad = Date.now() + 60000;
+        if (signature === this.signature) return;
+        this.signature = signature;
+        this.bySpace = bySpace;
+        this.projects = projects;
+        this.titles = board.project_titles ?? {};
         cx.notify();
       } catch {
         // Keep the last complete snapshot when tq is temporarily unavailable.

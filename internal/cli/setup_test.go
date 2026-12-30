@@ -43,7 +43,7 @@ func TestInstallModAndConfig(t *testing.T) {
 			t.Errorf("skill %s not visible to Claude: %v", name, err)
 		}
 	}
-	for _, f := range []string{"main.js", "mod.json"} {
+	for _, f := range []string{"main.js", "project-filter.js", "mod.json"} {
 		if _, err := os.Stat(filepath.Join(app, "mods", "tq-board", f)); err != nil {
 			t.Errorf("no %s: %v", f, err)
 		}
@@ -55,7 +55,7 @@ func TestInstallModAndConfig(t *testing.T) {
 	}
 
 	spaces := filepath.Join(app, "mods", "tq-spaces")
-	for _, file := range []string{"main.js", "mod.json", "spaces.js", "bindings.js"} {
+	for _, file := range []string{"main.js", "project-filter.js", "mod.json", "spaces.js", "bindings.js"} {
 		if _, err := os.Stat(filepath.Join(spaces, file)); err != nil {
 			t.Fatal(err)
 		}
