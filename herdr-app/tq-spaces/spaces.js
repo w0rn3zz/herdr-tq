@@ -443,7 +443,7 @@ export class SpaceList {
       .flex_none().px(narrow ? 2 : 8).gap(narrow ? 0 : 5)
       .items_center().rounded(6).cursor_pointer().text_size(narrow ? 10 : 12).font_medium()
       .text_color(t.foreground).tooltip(title + " · " + count)
-      .when(active, el => el.bg(t.selected))
+      .when(active, el => el.bg(t.selected).font_bold())
       .when(!active, el => el.hover(s => s.bg(t.hover)))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click((_e, cx) => {
@@ -461,12 +461,17 @@ export class SpaceList {
       .when(folded, el => el.child(div().flex_none().child(count)));
   }
 
-  taskSpace({ w, binding }, t, narrow) {
-    const label = binding.role === "planner" ? this.bindings.plannerTitle : binding.suffix;
+  taskSpace({ w, binding }, t, narrow, last) {
+    const planner = binding.role === "planner";
+    const label = planner ? this.bindings.plannerTitle : binding.suffix;
     return h_flex().id("space-" + w.id).h(26).flex_none().rounded(6).items_center()
-      .px(narrow ? 2 : 8).when(!narrow, el => el.pl(25)).cursor_pointer()
+      .px(narrow ? 2 : 8).cursor_pointer()
+      .when(!narrow, el => el.relative().pl(25).gap(5)
+        .child(div().absolute().left(14).top(0).w(1).h(last ? 13 : 26).bg(t.border))
+        .child(svg(planner ? "mods/tq-spaces/list.svg" : "mods/workspace-chrome/git-branch.svg")
+          .size(14).flex_none().text_color(t.muted)))
       .text_size(narrow ? 11 : 13).text_color(w.active ? t.foreground : t.muted)
-      .when(w.active, el => el.bg(t.selected))
+      .when(w.active, el => el.bg(t.selected).font_bold())
       .when(!w.active, el => el.hover(s => s.bg(t.hover)))
       .tooltip(binding.key + " · " + label)
       .on_click(() => run("space.select", { id: w.id }))
@@ -480,9 +485,9 @@ export class SpaceList {
     const ordered = this.ordered(sp, ms);
     const rows = key ? ordered.filter(r => (r.binding?.project || "*") === key) : ordered;
     const fromIndex = this.pressed === null ? -1 : sp.findIndex(s => s.id === this.pressed);
-    const draw = r => {
+    const draw = (r, index, items) => {
       if (r.members) return this.taskHeader(r, t, collapsed);
-      if (r.binding) return this.taskSpace(r, t, collapsed);
+      if (r.binding) return this.taskSpace(r, t, collapsed, !items[index + 1]?.binding);
       const fill = markFill(t, colors[r.w.id]);
       return collapsed ? this.compact(r, t, fill) : this.row(r, t, fill, fromIndex, sp);
     };

@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 const saved = new Map(), commands = [], scrolls = [];
 const localStorage = { getItem: key => saved.get(key), setItem: (key, value) => saved.set(key, value) };
 const ScrollHandle = { new: () => ({ scroll_to_item: index => scrolls.push(index) }) };
+const menus = [];
+const openOverlay = overlay => menus.push(overlay.props);
 const run = (...args) => commands.push(args);
 const home = () => "/home", checking = () => true, layoutOptions = () => ({});
 const panes = () => [], machines = () => [], shared = () => ({}), setShared = () => {};
@@ -17,15 +19,16 @@ const tasks = [
   { key: "B", title: "Second", subtasks: [{ suffix: "build", space: "other" }] },
 ];
 
-// Capture the direct scroll children and handlers while ignoring GPUI styling.
 let rows;
 function div() {
-  const values = { text: [] };
+  const values = { text: [], nodes: [] };
   const el = new Proxy(values, {
     get(obj, name) {
       if (name in obj) return obj[name];
       return (...args) => {
         if (name === "when" && args[0]) args[1](el);
+        if (name === "on_mouse_down") obj.mouseDown = args;
+        if (name === "child") obj.nodes.push(args[0]);
         if (name === "child") obj.text.push(...(typeof args[0] === "string" ? [args[0]] : args[0].text));
         if (name === "children" && obj.props.id === "sheet-spaces") rows = args[0];
         obj.props[name] = args[0];
@@ -36,7 +39,12 @@ function div() {
   values.props = {};
   return el;
 }
-const h_flex = div, v_flex = div, svg = div;
+const h_flex = div, v_flex = div;
+function svg(path) {
+  const icon = div();
+  icon.props.svg = path;
+  return icon;
+}
 function start() {
   const view = new TQSpaces();
   view.init({}, cx);
@@ -50,9 +58,9 @@ function start() {
   return view;
 }
 let view = start();
-function draw(project = "", narrow = false) {
+function draw(project = "", narrow = false, theme = { selected: "selected" }) {
   view.spaces.bindings.project = project;
-  view.spaceList({ selected: "selected" }, narrow, false, narrow ? 40 : 260);
+  view.spaceList(theme, narrow, false, narrow ? 40 : 260);
   return rows.map(r => r.text.join(""));
 }
 const click = i => rows[i].props.on_click({}, cx);
@@ -76,6 +84,63 @@ assert.deepEqual(draw("one", true), ["A", "Planner", "code", "tests"]);
 assert.equal(scrolls.at(-1), 3);
 click(3);
 assert.deepEqual(commands.splice(0), [["space.select", { id: "test" }]]);
+
+function checkSelection(theme, active) {
+  for (const [i, row] of rows.slice(0, -1).entries()) {
+    assert.equal(row.props.bg, i === active ? theme.selected : undefined);
+    assert.equal("font_bold" in row.props, i === active);
+    if (i === active) assert.equal(row.props.hover, undefined);
+    else assert.equal(row.props.hover(div()).props.bg, theme.hover, row.props.id);
+  }
+  assert.equal(view.spaces.activeAt, active);
+}
+
+const light = { selected: "#cce1ff", hover: "#eeeeee", border: "#cccccc", muted: "#555555" };
+const dark = { selected: "#324969", hover: "#303030", border: "#555555", muted: "#bbbbbb" };
+for (const theme of [light, dark]) {
+  for (const narrow of [false, true]) {
+    const render = () => draw("", narrow, theme);
+    const labels = render();
+    checkSelection(theme, 3);
+    for (const i of [1, 2, 3, 5]) {
+      const row = rows[i];
+      assert.equal(row.nodes.at(-1).text[0], labels[i]);
+      if (narrow) {
+        assert.equal(row.nodes.length, 1);
+        assert.equal(row.props.px, 2);
+        assert.equal(row.props.pl, undefined);
+      } else {
+        const [line, icon] = row.nodes;
+        assert.equal(line.props.w, 1);
+        assert.equal(line.props.bg, theme.border);
+        assert.ok(line.props.left < row.props.pl);
+        assert.equal(line.props.h, i === 3 || i === 5 ? row.props.h / 2 : row.props.h);
+        assert.equal(icon.props.svg, i === 1 ? "mods/tq-spaces/list.svg" : "mods/workspace-chrome/git-branch.svg");
+      }
+    }
+
+    for (const [index, id] of [[5, "other"], [1, "planner"], [3, "test"]]) {
+      const [button, handler] = rows[index].mouseDown;
+      assert.equal(button, "right");
+      handler();
+      assert.deepEqual(menus.splice(0), [{ menu: "space", space: id }]);
+      click(index);
+      assert.deepEqual(commands.splice(0), [["space.select", { id }]]);
+      for (const w of open) w.active = w.id === id;
+      render();
+      checkSelection(theme, index);
+
+      const header = index === 5 ? 4 : 0;
+      click(header);
+      assert.equal(render().length, labels.length - (header === 4 ? 1 : 3));
+      checkSelection(theme, header);
+      click(header);
+      assert.deepEqual(render(), labels);
+      checkSelection(theme, index);
+      assert.deepEqual(commands, []);
+    }
+  }
+}
 
 open = open.filter(w => w.id !== "planner");
 open.find(w => w.id === "test").machine = "remote";

@@ -3,5 +3,5 @@ package herdrapp
 
 import "embed"
 
-//go:embed tq-board/*.js tq-board/mod.json tq-spaces/*.js tq-spaces/mod.json
+//go:embed tq-board/*.js tq-board/mod.json tq-spaces/*.js tq-spaces/*.svg tq-spaces/mod.json
 var Mod embed.FS
