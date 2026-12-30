@@ -55,6 +55,11 @@ Grouping only changes the list. It leaves Spaces, tabs and worktrees in place.
 
 ### Archive completed tasks
 
+In Tasks, click the archive icon in the Done header. Review the count, project and active filters
+before confirming. The selection includes matching cards outside the scroll area and stays fixed
+while the dialog is open. Open **tq ▾ → Task archive** to search across projects and restore a task
+to Done. Your board filters still apply after restoration.
+
 Run `tq archive TASK-1 TASK-2` with the exact keys you selected. If any task is missing,
 already archived or no longer in Done, the whole batch fails. Use `tq list --archived` to
 browse the archive and `tq restore TASK-1` to return a task to Done. Both operations preserve
