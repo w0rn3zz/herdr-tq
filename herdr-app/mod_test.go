@@ -223,6 +223,21 @@ for (const [key, expected] of [["", ["user","task","other"]], ["*", ["user","oth
   for (const narrow of [false,true]) assert.deepEqual(list.grouped({}, narrow, ordinary, [], {}), expected);
 }
 const pin = live.at(-1);
+let colors = { user: "ansi3", global1: "#123456", closed: "ansi2" };
+const shared = key => colors;
+const setShared = (key, value) => {
+  assert.equal(key, "space.colors");
+  colors = value;
+};
+list.machinesLoaded = true;
+list.bindings.project = "";
+snapshot = [pin, user];
+assert.deepEqual(list.rows({}, false, list.ordinary(snapshot), snapshot), ["user"]);
+assert.deepEqual(colors, { user: "ansi3", global1: "#123456" });
+snapshot = [user];
+list.rows({}, false, list.ordinary(snapshot), snapshot);
+assert.deepEqual(colors, { user: "ansi3" });
+
 snapshot = [pin, user, other, task];
 user.folder = "main";
 task.folder = "branch";

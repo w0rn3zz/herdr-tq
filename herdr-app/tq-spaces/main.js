@@ -200,7 +200,7 @@ export default class TQSpaces extends View {
     const allSpaces = spaces();
     const global = allSpaces.find(s => s.id === this.spaces.globalID);
     const ordinary = this.spaces.ordinary(allSpaces);
-    const spaceRows = this.spaces.rows(t, narrow, ordinary);
+    const spaceRows = this.spaces.rows(t, narrow, ordinary, allSpaces);
     const active = allSpaces.find(s => s.active)?.id;
     if (active !== this.revealed || this.spaces.activeAt !== this.revealedAt || this.narrow !== narrow) {
       this.revealed = active;
