@@ -42,6 +42,7 @@ function fixture() {
   }
   let now = 100;
   const host = {
+    localStorage: { getItem: () => null, setItem() {} },
     Date: { now: () => now }, div, h_flex: div, v_flex: div, Textarea: { new: div },
     View: class {}, ScrollHandle: { new: () => ({}) }, checking: () => false,
     props: () => ({}), home: () => "/home", spaces: () => live, panes: () => [],
@@ -86,7 +87,8 @@ function fixture() {
     const side = start("spaces", ["project-filter", "bindings", "spaces", "main"], "TQSpaces");
     const board = start("board", ["project-filter", "main"], "Board");
     const list = side.spaces;
-    list.compact = list.row = r => r.w.id;
+    list.taskHeader = group => group.key;
+    list.taskSpace = list.compact = list.row = r => r.w.id;
     return {
       board, side, bindings: list.bindings,
       pick(key) { board.picker = { mode: "filter" }; board.pickProject(board.cx, key); },
@@ -110,7 +112,7 @@ test("both mods migrate once, filter by Herdr ID, preserve board settings and re
   assert.equal(board.view, "lanes");
   assert.equal(board.fullCols, true);
   assert.equal(board.currentProject(), "one");
-  assert.deepEqual(rows(), ["dev", "planner"]);
+  assert.deepEqual(rows(), ["A", "planner", "dev"]);
   assert.deepEqual([...bindings.projects].map(p => p.key), ["one", "two"]);
   const counts = bindings.counts(live);
   assert.deepEqual([...counts.keys()].map(k => counts.get(k)), [5, 2, 2, 1]);
@@ -121,16 +123,16 @@ test("both mods migrate once, filter by Herdr ID, preserve board settings and re
   assert.ok(board.tagFilter.has(9));
   board.tagFilter.clear();
   assert.deepEqual([...board.projectTasks()].map(t => t.key), ["B"]);
-  assert.deepEqual(rows(true), ["ordinary", "loose"]);
+  assert.deepEqual(rows(true), ["ordinary", "B", "loose"]);
   assert.equal(side.spaces.activeAt, -1);
   pick("");
   await flush();
-  assert.deepEqual(rows(), live.map(s => s.id));
-  assert.equal(side.spaces.activeAt, 1);
+  assert.deepEqual(rows(), ["ordinary", "A", "planner", "dev", "B", "loose", "C", "other"]);
+  assert.equal(side.spaces.activeAt, 3);
   assert.equal(bindings.counts(live), counts);
   pick("two");
   await flush();
-  assert.deepEqual(rows(), ["other"]);
+  assert.deepEqual(rows(), ["C", "other"]);
   assert.equal(stats.writes, 4);
   assert.equal(stats.commands, 2);
   assert.deepEqual(stats.actions, []);
@@ -139,7 +141,7 @@ test("both mods migrate once, filter by Herdr ID, preserve board settings and re
   signal(data + "/changed");
   bindings.refresh(side.cx);
   await flush();
-  assert.deepEqual(rows(), ["dev", "planner", "other"]);
+  assert.deepEqual(rows(), ["A", "planner", "dev", "C", "other"]);
   assert.equal(bindings.counts(live).get("two"), 3);
   assert.equal(board.projectTasks().length, 2);
   assert.equal(bindings.counts(live.slice(1)).get("*"), 1);
