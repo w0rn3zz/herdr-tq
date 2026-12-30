@@ -103,16 +103,17 @@ type TaskView struct {
 }
 
 type BoardView struct {
-	Tags        []store.Tag             `json:"tags"`
-	Projects    []store.Project         `json:"projects,omitempty"`
-	GeneratedAt time.Time               `json:"generated_at"`
-	Language    string                  `json:"language"` // board labels follow tq's language
-	Columns     []string                `json:"columns"`
-	Routes      map[string]model.Route  `json:"routes"`
-	Checks      map[string]config.Check `json:"checks"`
-	Profiles    map[string]ProfileView  `json:"profiles"`
-	Watch       json.RawMessage         `json:"watch,omitempty"` // result of the last watcher pass, if any
-	LabelTitles map[string]string       `json:"label_titles"`
+	ProjectTitles map[string]string       `json:"project_titles"`
+	Tags          []store.Tag             `json:"tags"`
+	Projects      []store.Project         `json:"projects,omitempty"`
+	GeneratedAt   time.Time               `json:"generated_at"`
+	Language      string                  `json:"language"` // board labels follow tq's language
+	Columns       []string                `json:"columns"`
+	Routes        map[string]model.Route  `json:"routes"`
+	Checks        map[string]config.Check `json:"checks"`
+	Profiles      map[string]ProfileView  `json:"profiles"`
+	Watch         json.RawMessage         `json:"watch,omitempty"` // result of the last watcher pass, if any
+	LabelTitles   map[string]string       `json:"label_titles"`
 	// WatchStaleAfter: seconds without a watcher pass before it is considered stuck.
 	WatchStaleAfter int        `json:"watch_stale_after"`
 	DataDir         string     `json:"data_dir"`         // tq data directory; the board watches it for changes

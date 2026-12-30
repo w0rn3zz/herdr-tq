@@ -9,12 +9,27 @@ import (
 )
 
 // Use the same module mode as Herdr, independent of Node's .js defaults.
+// Herdr rejects imports and symlinks outside each mod directory.
+func TestSharedProjectFilter(t *testing.T) {
+	board, err := Mod.ReadFile("tq-board/project-filter.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	spaces, err := Mod.ReadFile("tq-spaces/project-filter.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(board, spaces) {
+		t.Fatal("copy tq-board/project-filter.js to tq-spaces")
+	}
+}
+
 func TestModSyntax(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
 		t.Skip("no node: cannot check the mod syntax")
 	}
-	for _, name := range []string{"tq-board/main.js", "tq-spaces/main.js", "tq-spaces/spaces.js", "tq-spaces/bindings.js"} {
+	for _, name := range []string{"tq-board/project-filter.js", "tq-board/main.js", "tq-spaces/main.js", "tq-spaces/spaces.js", "tq-spaces/bindings.js"} {
 		src, err := Mod.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)

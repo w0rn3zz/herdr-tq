@@ -1,6 +1,7 @@
+import { ProjectFilter } from "./project-filter.js";
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, TextView } from "gpui-base";
-import { exec, pickFolder, home, props, theme, settings, notify, watchFolder, window, run, readTextFile, writeTextFile, closeOverlay } from "herdr";
+import { checking, exec, pickFolder, home, props, theme, settings, notify, watchFolder, window, run, readTextFile, writeTextFile, closeOverlay } from "herdr";
 
 // The board is only a view: data comes from `tq board`, actions are tq commands. Transition rules live in tq.
 
@@ -356,8 +357,23 @@ export default class Board extends View {
     this.size = null;
     this.editing = null;
     this.picking = null;
-    this.renaming = null; // { ref, args }: whose title is being edited and by which tq command
+    this.renaming = null;
+    this.drafts = new Map();
     this.makeInputs();
+    if (checking()) return;
+    if (!this.demo) {
+      const requested = this.sel;
+      let restoring = true;
+      this.projectFilter = new ProjectFilter(cx, (key, cx) => {
+        const initial = restoring;
+        restoring = false;
+        if (this.project === key) return;
+        this.linkedSelection = initial ? requested : null;
+        this.project = key;
+        this.clearHiddenSelection(cx);
+        cx.notify();
+      });
+    }
     this.loadUi(cx, p.view);
     this.reload(cx);
     this.watch(cx);
@@ -407,26 +423,35 @@ export default class Board extends View {
         const ui = JSON.parse(this.uiText ?? "{}");
         if (!forcedView && (ui.view === "tasks" || ui.view === "lanes")) this.view = ui.view;
         this.fullCols = ui.fullCols === true;
-        if (!this.sel && !this.demo && typeof ui.project === "string") this.project = ui.project;
         cx.notify();
       } catch { /* no file or a broken one: default view */ }
     });
   }
 
   saveUi(cx) {
-    const text = JSON.stringify({ view: this.view, fullCols: this.fullCols, project: this.project }) + "\n";
+    const ui = { view: this.view, fullCols: this.fullCols };
     cx.spawn(async () => {
-      try {
-        await writeTextFile(this.uiFile, text, this.uiText);
-      } catch {
-        // another open board changed the file; write over its version
-        await writeTextFile(this.uiFile, text, await readTextFile(this.uiFile)).catch(() => {});
+      let previous = this.uiText;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        // The demo and boards still loading the filter must leave migration possible.
+        let project;
+        if (!this.projectFilter?.ready) {
+          try { project = JSON.parse(previous)?.project; } catch { /* Ignore broken settings. */ }
+        }
+        const text = JSON.stringify({ ...ui, project }) + "\n";
+        try {
+          await writeTextFile(this.uiFile, text, previous);
+          this.uiText = text;
+          return;
+        } catch {
+          previous = await readTextFile(this.uiFile).catch(() => null);
+        }
       }
-      this.uiText = text;
     });
   }
 
   async close() {
+    this.projectFilter?.close();
     this.watching?.cancel();
   }
 
@@ -456,7 +481,10 @@ export default class Board extends View {
     try {
       const r = await this.tq(["board", "--all"]);
       if (r.code !== 0 || !r.body) throw new Error(r.body?.error?.message || r.stderr || tr("tq board: exit code {0}", r.code));
+      const previous = this.linkedSelection && this.task(this.linkedSelection.key);
       this.board = r.body;
+      if (previous && previous.project !== this.task(previous.key)?.project) this.linkedSelection = null;
+      this.clearHiddenSelection(cx);
       for (const id of this.tagFilter) {
         if (!this.board.tags?.some((tag) => tag.id === id)) this.tagFilter.delete(id);
       }
@@ -499,6 +527,7 @@ export default class Board extends View {
           this.watching = watchFolder(this.dataDir);
           const paths = await this.watching;
           if (!paths.length) return;
+          if (this.projectFilter && paths.every(path => path === this.projectFilter.file)) continue;
         } catch {
           await cx.sleep(5000);
         }
@@ -603,14 +632,56 @@ export default class Board extends View {
     });
   }
 
-  select(cx, sel) {
+  clearHiddenSelection(cx) {
+    if (!this.sel || !this.board) return;
+    const project = this.currentProject();
+    // A direct link opens its panel without changing the shared filter on startup.
+    if (!project || (this.task(this.sel.key)?.project || "*") === project) this.linkedSelection = null;
+    else if (this.sel !== this.linkedSelection) this.hidePanel(cx);
+  }
+
+  beginEdit(kind, ref, field, original) {
+    const key = `${kind}:${ref}`;
+    field.set_value(this.drafts.get(key)?.text ?? original);
+    this.drafts.delete(key);
+    return { key, ref, original };
+  }
+
+  hidePanel(cx) {
+    for (const [edit, field] of [[this.renaming, this.titleEdit], [this.editing, this.obsEdit]]) {
+      if (!edit) continue;
+      const text = field.value();
+      if (text !== edit.original) this.drafts.set(edit.key, { edit, text });
+    }
+    this.select(cx, null, false);
+  }
+
+  finishEdit(kind, edit, submitted, result, field) {
+    if (result.code !== 0) {
+      edit.sent = false;
+      return;
+    }
+    // A response can arrive after the panel was hidden or another editor opened.
+    const draft = this.drafts.get(edit.key);
+    if (draft?.edit === edit && draft.text === submitted) this.drafts.delete(edit.key);
+    if (this[kind] !== edit) return;
+    if (field.value() !== submitted) {
+      edit.sent = false;
+      return;
+    }
+    this[kind] = null;
+    this.handle.focus();
+  }
+
+  select(cx, sel, redraw = true) {
+    this.linkedSelection = null;
     this.sel = sel;
     this.loadDescription(cx);
     this.pendingStage = null;
     this.editing = null;
     this.picking = null;
     this.renaming = null;
-    cx.notify();
+    if (redraw) cx.notify();
   }
 
   // Whole task as TOML (tq edit): tq opens the file in the configured IDE, "Apply" hands it back to tq.
@@ -637,12 +708,12 @@ export default class Board extends View {
 
   saveTitle(cx) {
     const r = this.renaming;
-    const title = this.titleEdit.value().trim();
+    const submitted = this.titleEdit.value();
+    const title = submitted.trim();
     if (!r || !title || r.sent) return;
     r.sent = true; // Enter while running must not send the command twice
-    return this.act(cx, [...r.args, title], "", () => {
-      if (this.renaming === r) { this.renaming = null; this.handle.focus(); }
-    });
+    return this.act(cx, [...r.args, title], "", result =>
+      this.finishEdit("renaming", r, submitted, result, this.titleEdit));
   }
 
   // Pencil next to the title: fix a typo in a task or subtask without leaving the board.
@@ -654,8 +725,7 @@ export default class Board extends View {
           .hover((s) => s.bg(t.hover).text_color(t.foreground))
           .on_click((_e, cx) => {
             cx.stop_propagation();
-            this.renaming = { ref, args };
-            this.titleEdit.set_value(title);
+            this.renaming = { ...this.beginEdit("title", ref, this.titleEdit, title), args };
             this.titleEdit.focus();
             cx.notify();
           })
@@ -811,7 +881,7 @@ export default class Board extends View {
 
   render(cx) {
     // The board opens without the keyboard (⌥1/⌥2, Esc need it): take it once the root tracks the handle.
-    if (!this.focusTaken) {
+    if (!this.focusTaken && !checking()) {
       this.focusTaken = true;
       cx.timer.after(0, () => { if (!this.modal) this.handle.focus(); });
     }
@@ -1082,12 +1152,14 @@ export default class Board extends View {
         picker.sent = false;
         if (r.code !== 0) return;
         this.closePicker(cx);
-        if (this.currentProject() && this.currentProject() !== key) this.select(cx, null);
+        if (this.sel?.key === picker.task.key && this.currentProject() && this.currentProject() !== key) this.hidePanel(cx);
       });
     }
-    this.project = key;
-    this.select(cx, null);
-    this.saveUi(cx);
+    if (this.project !== key) {
+      this.project = key;
+      this.projectFilter?.save(key, cx);
+      this.hidePanel(cx);
+    }
     this.closePicker(cx);
   }
 
@@ -1136,7 +1208,7 @@ export default class Board extends View {
       if (args[0] === "new" || args[0] === "init") return this.pickProject(cx, r.body.key);
       if (args[0] === "archive" && this.project === r.body.key) {
         this.project = "";
-        this.saveUi(cx);
+        this.projectFilter?.save("", cx);
       }
       if (["color", "repo"].includes(args[0])) {
         picker.edit = r.body;
@@ -1936,16 +2008,19 @@ export default class Board extends View {
       .child(div().flex_1())
       .when(Boolean(s.check_text), (el) => el.child(this.pill(tr(byMe ? "checked by you" : "checked by agent"), byMe ? t.idle : t.accent))));
 
-    if (this.editing === ref) {
+    if (this.editing?.ref === ref) {
       const field = div().id("check-edit").on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.obsEdit.focus(); })
         .child(Textarea.new(this.obsEdit).px(8).py(6).rounded(6).border(1).border_color(t.input).bg(t.background).text_size(12).text_color(t.foreground));
       box.child(field).child(h_flex().gap(8).justify_end()
         .child(this.button(t, "check-cancel", tr("Cancel"), "", (cx) => { this.editing = null; this.handle.focus(); cx.notify(); }))
-        .child(this.button(t, "check-save", tr("Save"), "primary", (cx) =>
-          this.act(cx, ["sub", "update", ref, "--check-text", this.obsEdit.value()], tr("Check {0}", ref), () => {
-            this.editing = null;
-            this.handle.focus();
-          }))));
+        .child(this.button(t, "check-save", tr("Save"), "primary", (cx) => {
+          const edit = this.editing;
+          if (!edit || edit.sent) return;
+          edit.sent = true;
+          const text = this.obsEdit.value();
+          return this.act(cx, ["sub", "update", ref, "--check-text", text], tr("Check {0}", ref), result =>
+            this.finishEdit("editing", edit, text, result, this.obsEdit));
+        })));
       return box;
     }
 
@@ -1959,8 +2034,7 @@ export default class Board extends View {
         .child(div().text_size(12).child(current))
         .child(div().text_size(10).text_color(t.dim).child(picking ? "▲" : "▼")))
       .child(this.button(t, "check-edit-btn", tr("Edit"), "", (cx) => {
-        this.obsEdit.set_value(s.check_text);
-        this.editing = ref;
+        this.editing = this.beginEdit("check", ref, this.obsEdit, s.check_text ?? "");
         this.picking = null;
         cx.notify();
       })));

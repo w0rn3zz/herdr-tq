@@ -394,7 +394,9 @@ export class SpaceList {
 
   // The rows, under a header per machine once one isn't this computer.
   grouped(t, collapsed, sp, ms, colors) {
-    const rows = this.ordered(sp, ms);
+    const key = this.bindings.currentProject();
+    const ordered = this.ordered(sp, ms);
+    const rows = key ? ordered.filter(r => (r.binding?.project || "*") === key) : ordered;
     const fromIndex = this.pressed === null ? -1 : sp.findIndex(s => s.id === this.pressed);
     const draw = r => {
       const fill = markFill(t, colors[r.w.id]);

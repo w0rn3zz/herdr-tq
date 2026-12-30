@@ -1,3 +1,4 @@
+import { ProjectFilter } from "./project-filter.js";
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { checking, keys, layout, run, spaces, theme, window } from "herdr";
@@ -66,6 +67,56 @@ export default class TQSpaces extends View {
   init(_props, cx) {
     this.spaces = new SpaceList(cx, !checking());
     this.scroll = ScrollHandle.new();
+    if (!checking()) {
+      this.projectFilter = new ProjectFilter(cx, (key, cx) => {
+        if (this.spaces.bindings.project === key) return;
+        this.spaces.bindings.project = key;
+        this.spaces.pressed = this.spaces.over = null;
+        cx.notify();
+      });
+    }
+  }
+
+  close() {
+    this.projectFilter?.close();
+  }
+
+  pickProject(key, cx) {
+    this.choosing = false;
+    if (this.spaces.bindings.project !== key) {
+      this.spaces.bindings.project = key;
+      this.projectFilter.save(key, cx);
+    }
+    cx.notify();
+  }
+
+  projectPicker(t, narrow, spaces) {
+    const bindings = this.spaces.bindings;
+    const active = bindings.currentProject();
+    const counts = bindings.counts(spaces);
+    const all = { key: "", name: bindings.titles[""] ?? "All projects" };
+    const none = { key: "*", name: bindings.titles["*"] ?? "No project" };
+    const current = active === "*" ? none : bindings.projects.find(p => p.key === active) ?? all;
+    const item = (p, header) => {
+      const count = counts.get(p.key) ?? 0;
+      return h_flex().id(header ? "project-filter" : "project-option-" + p.key)
+        .flex_none().h(28).px(narrow ? 2 : 8).gap(5).items_center().rounded(6).cursor_pointer()
+        .text_size(12).text_color(t.foreground).tooltip(p.name + " · " + count)
+        .bg(header || active === p.key ? t.selected : t.chrome).hover(s => s.bg(t.hover))
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .on_click((_e, cx) => {
+          if (!header) return this.pickProject(p.key, cx);
+          this.choosing = !this.choosing;
+          cx.notify();
+        })
+        .when(!narrow, el => el.child(div().flex_1().min_w(0).truncate().child(p.name)))
+        .when(narrow, el => el.justify_center().child(p.key === "*" ? "∅" : p.key ? [...p.name][0] : "∞"))
+        .child(div().text_color(t.dim).child(String(count)))
+        .when(header && !narrow, el => el.child(icon(this.choosing ? "chevron-right" : "chevron-down", 12)));
+    };
+    return v_flex().flex_none().px(narrow ? 0 : 8).mt(4).child(item(current, true))
+      .when(this.choosing, el => el.child(v_flex().id("project-options").max_h(180).overflow_y_scrollbar()
+        .children([all, none, ...bindings.projects].map(p => item(p, false)))));
   }
 
   button(t, id, glyph, label, action) {
@@ -115,6 +166,7 @@ export default class TQSpaces extends View {
         if (e.pressed_button !== "left") this.cancelSpaceDrag(cx);
       })
       .when(searchRow, el => el.child(h_flex().flex_none().px(8).child(this.search(t, mac, width))))
+      .child(this.projectPicker(t, narrow, allSpaces))
       .child(this.heading(t, narrow ? "" : "Spaces").mt(1).mx(narrow ? 0 : 8)
         .when(narrow, el => el.justify_center().px(0))
         .child(this.button(t, "sheet-new-space", "plus", "New space", () => run("space.new"))))
