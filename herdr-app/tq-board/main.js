@@ -362,8 +362,13 @@ export default class Board extends View {
     this.makeInputs();
     if (checking()) return;
     if (!this.demo) {
+      const requested = this.sel;
+      let restoring = true;
       this.projectFilter = new ProjectFilter(cx, (key, cx) => {
+        const initial = restoring;
+        restoring = false;
         if (this.project === key) return;
+        this.linkedSelection = initial ? requested : null;
         this.project = key;
         this.clearHiddenSelection(cx);
         cx.notify();
@@ -476,7 +481,9 @@ export default class Board extends View {
     try {
       const r = await this.tq(["board", "--all"]);
       if (r.code !== 0 || !r.body) throw new Error(r.body?.error?.message || r.stderr || tr("tq board: exit code {0}", r.code));
+      const previous = this.linkedSelection && this.task(this.linkedSelection.key);
       this.board = r.body;
+      if (previous && previous.project !== this.task(previous.key)?.project) this.linkedSelection = null;
       this.clearHiddenSelection(cx);
       for (const id of this.tagFilter) {
         if (!this.board.tags?.some((tag) => tag.id === id)) this.tagFilter.delete(id);
@@ -628,7 +635,9 @@ export default class Board extends View {
   clearHiddenSelection(cx) {
     if (!this.sel || !this.board) return;
     const project = this.currentProject();
-    if (project && (this.task(this.sel.key)?.project || "*") !== project) this.hidePanel(cx);
+    // A direct link opens its panel without changing the shared filter on startup.
+    if (!project || (this.task(this.sel.key)?.project || "*") === project) this.linkedSelection = null;
+    else if (this.sel !== this.linkedSelection) this.hidePanel(cx);
   }
 
   beginEdit(kind, ref, field, original) {
@@ -665,6 +674,7 @@ export default class Board extends View {
   }
 
   select(cx, sel, redraw = true) {
+    this.linkedSelection = null;
     this.sel = sel;
     this.loadDescription(cx);
     this.pendingStage = null;

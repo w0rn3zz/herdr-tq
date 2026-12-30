@@ -19,7 +19,7 @@ function fixture() {
     data_dir: data, projects: [{ key: "one" }, { key: "two" }, { key: "old", archived: true }],
     tasks: [
       { key: "A", project: "one", session_space: "planner", subtasks: [{ space: "dev", suffix: "code" }, { space: "closed" }] },
-      { key: "B", session_space: "loose" }, { key: "C", project: "two", session_space: "other" },
+      { key: "B", session_space: "loose" }, { key: "C", project: "two", session_space: "other", subtasks: [{ suffix: "code" }] },
     ],
   };
   const stats = { commands: 0, writes: 0, actions: [] };
@@ -335,3 +335,65 @@ for (const hide of ["move", "external filter"]) {
     assert.equal(board.obsEdit.value(), "Newer check");
   });
 }
+
+for (const first of ["filter", "snapshot"]) {
+  for (const suffix of [undefined, "code"]) {
+    test(`directly opened ${suffix ? "subtask" : "task"} survives startup with ${first} first`, async () => {
+      const { host, files, open, signal, stats } = fixture();
+      files.set(file, JSON.stringify({ project: "one" }));
+      host.props = () => ({ selected: "C", suffix });
+      let release;
+      const gate = new Promise(done => { release = done; });
+      const { exec, readTextFile } = host;
+      if (first === "filter") host.exec = (...args) => gate.then(() => exec(...args));
+      else host.readTextFile = path => path === file ? gate.then(() => readTextFile(path)) : readTextFile(path);
+      const { board, side } = open();
+      board.taskPanel = (_, task) => task.key;
+      board.subPanel = (_, task, sub) => task.key + "/" + sub.suffix;
+      await flush();
+      release();
+      await flush();
+      const expected = suffix ? "C/code" : "C";
+      assert.equal(board.panel(), expected);
+      assert.equal(board.currentProject(), "one");
+      signal(file);
+      await board.refresh(board.cx);
+      await flush();
+      assert.equal(board.panel(), expected);
+      assert.equal(stats.writes, 0);
+      side.pickProject("*", side.cx);
+      await flush();
+      assert.equal(board.panel(), null);
+      assert.equal(stats.writes, 1);
+    });
+  }
+}
+
+test("moving a directly opened task ends its startup exception", async () => {
+  const { host, open, snapshot } = fixture();
+  host.props = () => ({ selected: "C" });
+  const { board } = open();
+  await flush();
+  assert.equal(board.sel.key, "C");
+  delete snapshot.tasks.find(t => t.key === "C").project;
+  await board.refresh(board.cx);
+  assert.equal(board.sel, null);
+});
+
+test("a second filter selection before the snapshot arrives supersedes the direct link", async () => {
+  const { host, open } = fixture();
+  host.props = () => ({ selected: "C", suffix: "code" });
+  let release;
+  const gate = new Promise(done => { release = done; });
+  const exec = host.exec;
+  host.exec = (...args) => gate.then(() => exec(...args));
+  const { board, side } = open();
+  await flush();
+  assert.equal(board.project, "one");
+  side.pickProject("*", side.cx);
+  await flush();
+  assert.equal(board.project, "*");
+  release();
+  await flush();
+  assert.equal(board.sel, null);
+});
