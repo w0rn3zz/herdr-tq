@@ -5,6 +5,7 @@ func init() {
 		"<project> [<path>]":                   "<проект> [<путь>]",
 		"folder already belongs to project %q": "папка уже принадлежит проекту %q",
 		"not a folder: %s":                     "это не папка: %s",
+		"Planner":                              "Планировщик",
 		"All projects":                         "Все проекты",
 		"No project":                           "Без проекта",
 		"Folder: %s":                           "Папка: %s",
