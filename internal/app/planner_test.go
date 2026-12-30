@@ -28,8 +28,8 @@ func TestTaskSessionReusedAndStopped(t *testing.T) {
 	if !again.Reused || again.Terminal != first.Terminal || len(fx.started) != 1 {
 		t.Fatalf("an open session is reused: %+v %+v", first, again)
 	}
-	if tab := h.card("PROJ-20").SessionTab; tab != first.Terminal {
-		t.Fatalf("the board sees the task session: %q", tab)
+	if card := h.card("PROJ-20"); card.SessionTab != first.Terminal || card.SessionSpace != fx.spaceOf[first.Terminal] {
+		t.Fatalf("unexpected planner tab %q or space %q", card.SessionTab, card.SessionSpace)
 	}
 
 	wt := map[string]string{}
@@ -54,8 +54,8 @@ func TestTaskSessionReusedAndStopped(t *testing.T) {
 	if len(res.Kept) != 1 || !strings.HasPrefix(res.Kept[0], "c: ") {
 		t.Fatalf("unsaved work is reported: %v", res.Kept)
 	}
-	if tab := h.card("PROJ-20").SessionTab; tab != "" {
-		t.Fatalf("a closed session is unlinked from the task: %q", tab)
+	if card := h.card("PROJ-20"); card.SessionTab != "" || card.SessionSpace != "" {
+		t.Fatalf("closed planner still linked to tab %q or space %q", card.SessionTab, card.SessionSpace)
 	}
 
 	fx.dead[first.Terminal] = true

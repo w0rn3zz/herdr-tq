@@ -215,6 +215,28 @@ func TestErrors(t *testing.T) {
 	}
 }
 
+func TestBoardPlannerSpaceWithoutLiveTab(t *testing.T) {
+	dir := setup(t)
+	mustRun(t, "new", "First")
+	db, err := sql.Open("sqlite", filepath.Join(dir, "tq.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec("UPDATE tasks SET session_space = 'planner-id'"); err != nil {
+		t.Fatal(err)
+	}
+	var board struct {
+		Tasks []map[string]any `json:"tasks"`
+	}
+	if err := json.Unmarshal([]byte(mustRun(t, "board", "--all")), &board); err != nil {
+		t.Fatal(err)
+	}
+	if len(board.Tasks) != 1 || board.Tasks[0]["session_space"] != "planner-id" {
+		t.Fatalf("missing stored planner space: %v", board.Tasks)
+	}
+}
+
 func TestBoardJSON(t *testing.T) {
 	setup(t)
 	mustRun(t, "new", "First", "--ticket", "PROJ-1")

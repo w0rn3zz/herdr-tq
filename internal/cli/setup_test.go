@@ -55,7 +55,7 @@ func TestInstallModAndConfig(t *testing.T) {
 	}
 
 	spaces := filepath.Join(app, "mods", "tq-spaces")
-	for _, file := range []string{"main.js", "mod.json", "spaces.js"} {
+	for _, file := range []string{"main.js", "mod.json", "spaces.js", "bindings.js"} {
 		if _, err := os.Stat(filepath.Join(spaces, file)); err != nil {
 			t.Fatal(err)
 		}

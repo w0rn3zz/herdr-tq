@@ -63,6 +63,7 @@ func (a *App) Board(ctx context.Context, includeDone bool) (BoardView, error) {
 			if err != nil {
 				return err
 			}
+			v.SessionSpace = t.SessionSpace
 			out.Tasks = append(out.Tasks, v)
 			sessions = append(sessions, t)
 			subs, err := tx.Subs(t.ID)
