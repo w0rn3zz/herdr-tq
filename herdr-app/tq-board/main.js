@@ -19,9 +19,6 @@ const RU = {
   "Delete": "Удалить",
   "Reset": "Сбросить",
   "No project": "Без проекта",
-  "+ New task": "+ Новая задача",
-  "New task in {0}": "Новая задача в проекте {0}",
-  "New task without a project": "Новая задача без проекта",
   "Task prefix": "Префикс задач",
   "Optional prefix (up to 64 characters)": "Префикс (необязательно, до 64 символов)",
   "New project": "Новый проект",
@@ -389,10 +386,6 @@ export default class Board extends View {
     this.tagName.on("submit", (_e, cx) => this.saveTag(cx));
     this.findProject = InputState.new({ placeholder: tr("Find a project") });
     this.findProject.on("change", (_e, cx) => cx.notify());
-    this.newTitle = InputState.new({ placeholder: tr("Title") });
-    this.newTitle.on("submit", (_e, cx) => this.saveTask(cx));
-    this.newPrefix = InputState.new({ placeholder: tr("Optional prefix (up to 64 characters)") });
-    this.newPrefix.on("submit", (_e, cx) => this.saveTask(cx));
     this.projectPrefix = InputState.new({ placeholder: tr("Optional prefix (up to 64 characters)") });
     this.projectPrefix.on("submit", (_e, cx) => this.saveProject(cx));
     this.projectTitle = InputState.new({ placeholder: tr("Project name") });
@@ -1091,44 +1084,6 @@ export default class Board extends View {
       .child(div().max_w(140).truncate().child(this.projectName(key))).child("▾"), "", pick);
   }
 
-  newTask(cx) {
-    const key = this.currentProject();
-    this.picker = { mode: "new", project: key === "*" ? "" : key };
-    this.newTitle.set_value("");
-    this.newPrefix.set_value("");
-    this.newTitle.focus();
-    cx.notify();
-  }
-
-  taskEditor(t) {
-    const { project } = this.picker;
-    const close = (cx) => this.closePicker(cx);
-    return this.dialog(t, "new-task", 420, close, [
-      div().font_semibold().child(project ? tr("New task in {0}", this.projectName(project)) : tr("New task without a project")),
-      this.input(t, this.newTitle),
-      this.input(t, this.newPrefix),
-      h_flex().gap(8).justify_end()
-        .child(this.button(t, "task-cancel", tr("Cancel"), "", close))
-        .child(this.button(t, "task-create", tr("Create"), "primary", (cx) => this.saveTask(cx))),
-    ]);
-  }
-
-  saveTask(cx) {
-    const picker = this.picker;
-    const title = this.newTitle.value().trim();
-    if (picker?.mode !== "new" || picker.sent || !title) return;
-    const prefix = this.newPrefix.value().trim();
-    const args = picker.project ? ["--project", picker.project] : ["--no-project"];
-    if (prefix) args.push("--prefix", prefix);
-    picker.sent = true;
-    return this.act(cx, ["new", ...args, "--", title], "", (r, cx) => {
-      picker.sent = false;
-      if (r.code !== 0) return;
-      this.closePicker(cx);
-      this.select(cx, { key: r.body.task.key });
-    });
-  }
-
   openPicker(cx, mode, task) {
     this.picker = { mode, task };
     this.findProject.set_value("");
@@ -1279,7 +1234,6 @@ export default class Board extends View {
 
   projectPicker(t) {
     const { mode, task, edit, archived } = this.picker;
-    if (mode === "new") return this.taskEditor(t);
     if (edit) return this.projectEditor(t);
     const active = task ? task.project || "*" : this.currentProject();
     const query = this.findProject.value().trim().toLowerCase();
@@ -1324,7 +1278,6 @@ export default class Board extends View {
     return h_flex().px(16).h(48).flex_none().gap(12).items_center().border_b(1).border_color(t.border).bg(t.chrome)
       .child(div().text_size(15).font_semibold().child("tq"))
       .when(Boolean(this.board) && !this.demo, (el) => el
-        .child(this.button(t, "add-task", tr("+ New task"), "primary", (cx) => this.newTask(cx)))
         .child(this.projectButton(t, "projects", this.currentProject(), (cx) => this.openPicker(cx, "filter"))))
       .child(h_flex().p(2).gap(2).rounded(8).bg(t.surface).border_1().border_color(t.border).children(tabs.map(([id, label]) =>
         div().id(`view-${id}`).px(10).h(24).flex().items_center().rounded(6).cursor_pointer()

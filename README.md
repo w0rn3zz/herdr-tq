@@ -35,8 +35,9 @@ search, create or select a project. Use the ellipsis beside its name to rename i
 choose a color, select a root folder, link extra clones or archive it. Archiving keeps the tasks
 visible in All projects. Restore a project from Archived projects.
 
-Create tasks with **+ New task**, through your agent, `tq new` or `tq import`. Click the project in a task's details
-to move it. Filtering the board never changes the CLI's current directory.
+Ask your agent to create a task or use `tq new` or `tq import`. To add a task to a specific project's
+backlog, pass `--project` to `tq new`. The board filter does not change the CLI's current directory.
+Click the project in a task's details to move it.
 
 The selector above Spaces shares the board's project. Counts include open Spaces linked by
 Herdr ID to planners and subtasks. Ordinary Spaces appear in both All projects and No project.
@@ -96,9 +97,8 @@ tq project prefix example DOC
 tq project prefix example --clear
 ```
 
-On the board, **+ New task** uses the selected project. All projects and No project
-create an unassigned task. Leave the prefix blank to inherit the default. Edit a
-project through **…** to set or clear its prefix. `tq project init` also accepts `--prefix`.
+On the board, edit a project through **…** to set or clear its prefix.
+Leave the prefix blank to inherit the default. `tq project init` also accepts `--prefix`.
 
 Use up to 64 characters. Start with an ASCII letter, then use ASCII letters, digits or
 underscores. tq uppercases the prefix. Each prefix has one counter across the board. Moving tasks or changing
