@@ -16,12 +16,17 @@ assert.equal(status({ checked: now - 120000 }, now, 1).fresh, false);
 assert.equal(status({ checked: now }, now, 1, now).fresh, false);
 assert.equal(status({ checked: now, error: true }, now, 1).fresh, false);
 assert.equal(summarize({}, now).next, undefined);
-assert.deepEqual(summarize({ codex: { error: true } }, now).warnings, ["Error"]);
+assert.deepEqual(summarize({ limits: { error: true } }, now).warnings, ["Error"]);
 const summary = summarize(data, now);
 assert.equal(summary.next.left, 18);
+assert.equal(summary.featured.left, 0);
+assert.equal(summary.featured.minutes, 300);
+assert.equal(summarize({ limits: { checked: now, rows: [
+  { ...data.limits.rows[0], left: null, reset: now + 1 }, data.limits.rows[0],
+] } }, now).next.left, 18);
 assert.equal(summary.next.minutes, 10080);
 assert.deepEqual(summary.warnings, ["Exhausted windows"]);
-assert.ok(summarize({ ...data, codex: { error: true } }, now).warnings.includes("Partial"));
+assert.ok(summarize({ limits: { ...data.limits, partial: true } }, now).warnings.includes("Partial"));
 const [first, second] = data.limits.rows;
 first.reset = now;
 assert.equal(summarize(data, now).next.left, 0);
@@ -30,7 +35,7 @@ assert.equal(summarize(data, now).next.left, 0);
 second.left = null;
 assert.equal(summarize(data, now).next.left, 18);
 first.reset = null;
-assert.doesNotMatch(summarize(data, now).hint, /%/);
+assert.equal(summarize(data, now).next, undefined);
 data.limits.error = true;
 assert.equal(summarize(data, now).next, undefined);
 language = "ru";
@@ -59,12 +64,11 @@ const report = { account_since: iso(now - 1), limits: [limitsResult], usage: [to
 const state = {};
 finish(state, ["limits", "codex"], report, now);
 finish(state, ["today"], { usage: [local] }, now);
-assert.equal(state.today.unconfirmed, true);
-assert.equal(state.today.missing, true);
-assert.equal(state.today.rows[0][4], null);
-assert.equal(state.today.rows[0][1], 12);
+assert.equal(state.today.rows[0][1].cache_read.unconfirmed, true);
+assert.equal(state.today.rows[0][1].output.value, undefined);
+assert.equal(state.today.rows[0][1].input.value, 12);
 assert.equal(state.today.from, now - 1000);
-assert.deepEqual(state.codex.rows, [["2026-12-31", 0], ["2026-12-29", 12]]);
+assert.deepEqual(state.codex.rows.map(([date, reading]) => [date, reading.value]), [["2026-12-31", 0], ["2026-12-29", 12]]);
 assert.equal(summarize(state, now).next.left, 12);
 assert.equal(summarize(state, now + 60000).next.left, 0);
 assert.equal(summarize(state, now + 600000).next, undefined);
@@ -76,15 +80,15 @@ finish(state, ["codex"], { account_since: report.account_since, usage: [{ error:
 assert.equal(summarize(state, now + 61000).next.left, 0);
 assert.equal(state.codex.checked, now);
 assert.equal(status(state.codex, now + 61000, 15).stale, true);
-assert.equal(state.codex.rows[0][1], 0);
+assert.equal(state.codex.rows[0][1].value, 0);
 finish(state, ["limits"], { limits: [{ error: "rate_limited", retry_at: iso(now + 900000) }] }, now + 62000);
 assert.equal(due("limits", state, now + 500000, true), false);
 assert.equal(summarize(state, now + 62000).next, undefined);
 finish(state, ["limits"], { ...report, account_since: iso(now + 1000000) }, now + 1000000);
 assert.equal(state.codex, undefined);
-assert.equal(state.today.rows[0][1], 12);
+assert.equal(state.today.rows[0][1].input.value, 12);
 finish(state, ["codex"], { usage: [{ error: "auth" }] }, now + 1000001);
-assert.equal(state.limits, undefined);
+assert.equal(state.limits.rows, undefined);
 assert.equal(state.codex.rows, undefined);
 
 for (const key of ["limits", "codex"]) {
@@ -134,6 +138,7 @@ async function exec(bin, args) {
   assert.equal(bin, "/bin/tq");
   assert.equal(args[0], "board-usage");
   const source = args[1];
+  if (source === "agents") return { code: 0, stdout: JSON.stringify(configured) };
   calls.push(source);
   if (source === "limits" && limitsOverride) return { code: 0, stdout: JSON.stringify(limitsOverride) };
   if (source === "owner") {
@@ -148,9 +153,13 @@ async function exec(bin, args) {
 }
 let clock = now;
 Date.now = () => clock;
+let configured = ["codex", "opencode", "claude"];
 const sidebar = new Usage();
-sidebar.state = {};
-const cx = { notify() {}, spawn(fn) { pending.push(fn(cx)); } };
+sidebar.agents = [];
+sidebar.actions = [];
+sidebar.configure(configured);
+sidebar.detailScroll = sidebar.scroll = { scroll_to_item() {} };
+const cx = { notify() {}, stop_propagation() {}, spawn(fn) { pending.push(fn(cx)); } };
 async function tick(minutes, expected) {
   clock = now + minutes * 60000;
   sidebar.tick(cx);
@@ -161,80 +170,75 @@ async function tick(minutes, expected) {
 await tick(0, ["limits"]);
 await tick(4, []);
 await tick(5, ["limits"]);
-sidebar.select(1);
-await tick(5, ["codex", "today"]);
+sidebar.toggle(true, cx);
+assert.equal(sidebar.visibleData().limits.rows, undefined);
+await tick(5, ["owner"]);
+assert.equal(sidebar.visibleData().limits.rows[0].left, 12);
+sidebar.details = true;
+await tick(5, ["codex"]);
+sidebar.agent = "opencode";
 await tick(6, ["today"]);
-sidebar.select(7);
+sidebar.days = 7;
+assert.equal(sidebar.visibleData().opencode.rows, undefined);
 await tick(6, ["week"]);
 await tick(10, ["limits", "week"]);
 await tick(15, ["limits", "week"]);
-await tick(20, ["both", "week"]);
-sidebar.select(7, true);
-await tick(20, ["both", "week"]);
-setShared(panel, null);
+await tick(20, ["limits", "week"]);
+sidebar.pending = "week";
+await tick(20, ["week"]);
+sidebar.back();
+assert.equal(sidebar.cursor, "usage-link");
+sidebar.toggle(false, cx);
 await tick(25, ["limits"]);
 
 clock += 12000;
-const popup = new Usage();
-popup.isPanel = true;
-popup.select(1);
-assert.ok(sidebar.state.codex.rows.length);
-assert.equal(popup.visibleData().codex.rows, undefined);
-assert.equal(sidebar.visibleData().limits.rows, undefined);
-assert.ok(popup.visibleData().opencode.rows.length);
 owner = iso(clock);
-await tick(25.2, ["owner", "today"]);
+sidebar.toggle(true, cx);
+assert.ok(sidebar.state.codex.rows.length);
+assert.equal(sidebar.visibleData().codex.rows, undefined);
+assert.equal(sidebar.visibleData().limits.rows, undefined);
+await tick(25.2, ["owner"]);
 assert.equal(sidebar.state.codex, undefined);
 assert.equal(sidebar.state.limits, undefined);
 assert.ok(sidebar.state.today.rows.length);
+sidebar.details = true;
 await tick(25.2, ["both"]);
 assert.equal(sidebar.state.account, owner);
-
+sidebar.toggle(false, cx);
 clock += 5 * 60000;
 sidebar.tick(cx);
 assert.ok(sidebar.state.limits.loading);
-popup.select(1, true);
-await tick(30.2, ["limits", "today"]);
-await tick(30.2, ["codex"]);
-await tick(30.2, []);
+sidebar.toggle(true, cx);
+await tick(30.2, ["limits"]);
+assert.equal(sidebar.visibleData().codex.rows, undefined);
+await tick(30.2, ["owner"]);
+assert.ok(sidebar.visibleData().codex.rows.length);
 
-setShared(panel, null);
-clock += 5 * 60000;
-sidebar.tick(cx);
-const reopened = new Usage();
-reopened.isPanel = true;
-reopened.select(1);
-await tick(35.2, ["limits", "today"]);
-assert.equal(reopened.visibleData().codex.rows, undefined);
-assert.equal(sidebar.visibleData().limits.rows, undefined);
-await tick(35.2, ["owner"]);
-assert.ok(reopened.visibleData().codex.rows.length);
-
-setShared(panel, null);
+sidebar.toggle(false, cx);
 clock += 12000;
 owner = undefined;
-const offline = new Usage();
-offline.isPanel = true;
-offline.select(1);
-await tick(35.4, ["owner"]);
-assert.equal(offline.visibleData().codex.error, "read");
-assert.equal(offline.visibleData().codex.rows, undefined);
+sidebar.toggle(true, cx);
+await tick(30.4, ["owner"]);
+assert.equal(sidebar.visibleData().codex.error, "read");
+assert.equal(sidebar.visibleData().codex.rows, undefined);
 assert.equal(sidebar.visibleData().limits.rows, undefined);
-assert.ok(offline.visibleData().opencode.rows.length);
-await tick(35.4, []);
+assert.ok(sidebar.visibleData().opencode.rows.length);
+await tick(30.4, []);
 
 owner = iso(clock);
-offline.select(1, true);
-await tick(35.4, ["both", "today"]);
-assert.ok(offline.visibleData().codex.rows.length);
-assert.ok(summarize(offline.visibleData(), clock).next);
+sidebar.pending = "limits";
+await tick(30.4, ["limits"]);
+sidebar.details = true;
+await tick(30.4, ["codex"]);
+assert.ok(sidebar.visibleData().codex.rows.length);
+assert.ok(summarize(sidebar.visibleData(), clock).next);
 const retryAt = clock + 25 * 60000;
 limitsOverride = {
   account_invalidated: true, usage: [],
   limits: [{ error: "rate_limited", retry_at: iso(retryAt), metrics: [] }],
 };
-await tick(40.4, ["limits", "today"]);
-const afterLogout = offline.visibleData();
+await tick(35.4, ["limits"]);
+const afterLogout = sidebar.visibleData();
 assert.equal(sidebar.state.account, undefined);
 assert.equal(afterLogout.limits.rows, undefined);
 assert.equal(summarize(afterLogout, clock).next, undefined);
@@ -243,3 +247,121 @@ assert.equal(afterLogout.codex.checked, undefined);
 assert.ok(afterLogout.opencode.rows.length);
 assert.equal(due("limits", sidebar.state, retryAt - 1, true), false);
 assert.equal(due("limits", sidebar.state, retryAt), true);
+
+sidebar.back();
+sidebar.pin("claude");
+assert.equal(shared(pinnedKey), "claude");
+sidebar.toggle(false, cx);
+sidebar.toggle(true, cx);
+assert.equal(sidebar.agent, "claude");
+sidebar.details = true;
+sidebar.agent = "opencode";
+assert.equal(sidebar.primary, "claude");
+sidebar.key({ key: "escape" }, cx);
+assert.equal(sidebar.details, false);
+await tick(35.4, ["owner"]);
+configured = ["claude"];
+sidebar.configure(configured);
+assert.equal(sidebar.primary, "claude");
+assert.equal(sidebar.state.limits, undefined);
+await tick(60, []);
+sidebar.configure(["codex"]);
+assert.equal(sidebar.primary, "codex");
+sidebar.tick(cx);
+sidebar.configure([]);
+await tick(61, ["limits"]);
+assert.deepEqual(sidebar.state, {});
+sidebar.configure(undefined);
+assert.equal(sidebar.configError, true);
+const duplicate = {};
+finish(duplicate, ["codex"], { ...report, usage: [{ ...tokensResult, metrics: [
+  ...tokensResult.metrics, { period: { date: "2026-12-31" }, value: 123, stale: true },
+] }] }, now);
+assert.equal(duplicate.codex.rows.length, 2);
+assert.equal(duplicate.codex.rows[0][1].value, 123);
+assert.equal(duplicate.codex.rows[0][1].stale, true);
+
+const window = { viewport_size: () => ({ width: 280, height: 480 }) };
+function settings() { return { zoom: 1 }; }
+function theme() { return {}; }
+const Popover = { new: div };
+const h_flex = div, v_flex = div;
+const rendered = [];
+function div() {
+  const element = new Proxy({}, {
+    get: (_, method) => (...args) => {
+      if (method === "when" && args[0]) args[1](element);
+      if (method === "child" && typeof args[0] === "string") rendered.push(args[0]);
+      return element;
+    },
+  });
+  return element;
+}
+sidebar.width = 160;
+sidebar.configure(["codex", "opencode", "claude"]);
+sidebar.open = true;
+sidebar.agent = sidebar.primary;
+sidebar.state = { checkedOpening: sidebar.opening };
+finish(sidebar.state, ["limits", "codex"], report, now);
+finish(sidebar.state, ["today"], { usage: [local] }, now);
+clock = now;
+function activate(id) {
+  rendered.length = 0;
+  sidebar.render();
+  const action = sidebar.actions.find(a => a.id === id);
+  assert.ok(action, id);
+  action.run();
+}
+activate("pin-codex");
+assert.ok(rendered.includes("Exhausted · 0%"));
+assert.ok(rendered.includes("Source not connected"));
+activate("usage-link");
+activate("choose");
+activate("agent-opencode");
+activate("source");
+assert.ok(rendered.includes("Zero unconfirmed"));
+assert.ok(rendered.includes("No data"));
+activate("days-7");
+assert.ok(rendered.includes("OpenCode may report missing counts as zero."));
+assert.equal(sidebar.active, "week");
+activate("choose");
+activate("agent-claude");
+assert.ok(!rendered.includes("Zero unconfirmed"));
+activate("back");
+assert.equal(sidebar.primary, "codex");
+activate("pin-claude");
+assert.equal(sidebar.primary, "claude");
+activate("usage-link");
+assert.equal(sidebar.agent, "claude");
+activate("source");
+assert.equal(sidebar.actions.some(a => a.id === "refresh"), false);
+
+for (const response of [undefined, { limits: [{ error: "timeout" }] }, { usage: [tokensResult] }]) {
+  const snapshot = {};
+  finish(snapshot, ["limits", "codex"], report, now);
+  finish(snapshot, ["codex"], response, now + 1000);
+  assert.equal(snapshot.limits?.rows, undefined);
+  assert.equal(snapshot.codex.rows, undefined);
+}
+for (const metric of [null, {}, { period: { date: 42 } }]) {
+  const snapshot = { codex: { loading: true } };
+  finish(snapshot, ["codex"], { ...report, usage: [{ checked_at: iso(now), metrics: [metric] }] }, now);
+  assert.equal(snapshot.codex.error, "invalid_data");
+  assert.equal(due("codex", snapshot, now, true), true);
+}
+const unknownWindow = {};
+finish(unknownWindow, ["limits"], { ...report, limits: [{ checked_at: iso(now), metrics: [{ value: 42 }] }] }, now);
+assert.equal(unknownWindow.limits.rows[0].minutes, undefined);
+
+sidebar.width = 268;
+window.viewport_size = () => ({ width: 900, height: 600 });
+sidebar.render();
+sidebar.cursor = "source";
+sidebar.key({ key: "left" }, cx);
+assert.equal(sidebar.agent, "claude");
+sidebar.cursor = "back";
+sidebar.key({ key: "tab", modifiers: {} }, cx);
+assert.equal(sidebar.cursor, "agent-claude");
+sidebar.key({ key: "right" }, cx);
+assert.equal(sidebar.agent, "codex");
+assert.equal(sidebar.primary, "claude");

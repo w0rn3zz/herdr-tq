@@ -301,3 +301,38 @@ echo '` + tc.responses + `'
 		}
 	}
 }
+
+func TestBoardUsageAgents(t *testing.T) {
+	dir := filepath.Dir(usageTools(t))
+	path := filepath.Join(dir, "config.toml")
+	t.Setenv("TQ_CONFIG", path)
+	for _, tc := range []struct{ config, want string }{
+		{"", "[]"},
+		{`[agents]
+codex = ["opencode", "--model", "claude"]
+custom = ["my-codex"]
+hidden = ["sh","-c","claude run"]`, `["opencode"]`},
+		{`[agents]
+fast = ["codex"]
+deep = ["/bin/codex","--model","secret"]
+chat = ["wrapper","claude","--"]`, `["codex","claude"]`},
+		{"[broken", ""},
+	} {
+		if err := os.WriteFile(path, []byte(`default_profile = "test"
+default_route = "test"
+[profiles.test]
+[routes]
+test = [{stage="Todo", handler="human"}, {stage="Done", handler="terminal"}]
+`+tc.config), 0600); err != nil {
+			t.Fatal(err)
+		}
+		var out, stderr bytes.Buffer
+		code := Run(t.Context(), []string{"board-usage", "agents"}, &out, &stderr)
+		if (code == 0) != (tc.want != "") || strings.TrimSpace(out.String()) != tc.want || stderr.Len() != 0 {
+			t.Fatalf("agents: %d %q %q", code, out.String(), stderr.String())
+		}
+	}
+	if _, err := os.Stat(os.Getenv("CALLS")); !os.IsNotExist(err) {
+		t.Fatal("agent discovery launched a command")
+	}
+}

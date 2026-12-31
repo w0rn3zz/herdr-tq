@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"path/filepath"
 	"sync"
 	"time"
 
+	"go.asvdev.tech/herdr-tq/internal/config"
 	"go.asvdev.tech/herdr-tq/internal/i18n"
 	"go.asvdev.tech/herdr-tq/internal/usage"
 	"go.asvdev.tech/herdr-tq/internal/usage/codex"
@@ -72,6 +74,16 @@ func boardUsage(ctx context.Context, source string, out io.Writer) int {
 	var readings []usage.Reading
 	var account codex.AccountState
 	switch source {
+	case "agents":
+		paths, err := config.DefaultPaths()
+		if err != nil {
+			return 1
+		}
+		cfg, err := config.Load(paths.Config)
+		if err != nil || json.NewEncoder(out).Encode(usageAgents(cfg.Agents)) != nil {
+			return 1
+		}
+		return 0
 	case "owner", "limits", "codex", "both":
 		q := codex.Queries{
 			Limits: source == "limits" || source == "both",
@@ -102,4 +114,25 @@ func boardUsage(ctx context.Context, source string, out io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+func usageAgents(commands map[string][]string) []string {
+	seen := map[string]bool{}
+	for _, args := range commands {
+		if len(args) == 0 {
+			continue
+		}
+		name := filepath.Base(args[0])
+		if (name == "wrapper" || name == "env") && len(args) > 1 {
+			name = filepath.Base(args[1])
+		}
+		seen[name] = true
+	}
+	names := []string{}
+	for _, name := range []string{"codex", "opencode", "claude"} {
+		if seen[name] {
+			names = append(names, name)
+		}
+	}
+	return names
 }

@@ -252,15 +252,23 @@ Later runs update the mods and keep your current selection. Setup adds a usage b
 `sidebar-footer` in a tq sidebar with `tq-spaces`, including on upgrade. It skips layouts
 without that footer or with an existing usage block.
 
-The usage button checks Codex subscription limits every five minutes, even with the popup
-closed. Hover for the next reset and warnings. Open it for the seven latest available Codex
-account dates (every 15 minutes) and local OpenCode providers (every minute). Today and
-7 days cover all projects on this machine. Refresh retries the visible sources, subject to
-rate limits. Failed readings stay visible as stale. A reset triggers a new check.
+The sidebar above This computer shows the pinned agent. Open it and click a star to
+pin another agent across restarts. The first configured family in Codex, OpenCode, Claude
+order is the default. Aliases in `[agents]` share a row. The bar shows the remaining
+percentage for one fresh Codex window. An exhausted window takes priority over the
+next known reset. Hover for the exact reset and warnings. OpenCode has local token
+counts only. Claude has no connected source.
 
-The mod uses the local Codex and OpenCode CLIs. It sends no model prompts. The CLI keeps
+Open Token usage to browse the seven latest available Codex account dates or switch
+between Today and 7 days for OpenCode providers across all local projects. Switching
+tabs leaves the pin and working agent alone. Expand Source for timing and scope.
+Use Limits to return, or click outside to close.
+
+The mod checks configured Codex limits every five minutes and at reset. While viewing
+usage it checks Codex every 15 minutes or the selected OpenCode period every minute.
+Refresh retries the current reading subject to rate limits. Failed readings can remain
+visible as stale. The local CLIs send no model prompts for these checks. The CLI keeps
 an account digest in the user cache to invalidate Codex readings on account changes.
-Herdr shares only display data and refresh state between the sidebar and popup.
 
 Run `tq usage --json` for live readings. Select individual requests with `--only` and use
 `--days 7` for a week of OpenCode usage. See the [usage JSON contract](docs/usage.md).
