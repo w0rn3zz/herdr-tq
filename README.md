@@ -100,6 +100,23 @@ Use `tq project new "Example App" --path ~/src/example` to register an existing 
 `tq project detach [key]` removes the folder binding and manual
 clone links. Files, tasks and the project record remain. Repeat init with the same name to reconnect.
 
+### Project orchestrator
+
+Run `tq project session example-app` to open a dedicated Herdr Space on demand.
+The agent uses `default_profile` and starts in the project folder or, for a project
+without a path, in `<tasks_dir>/projects/example-app` (by default
+`~/.herdr/tq/projects/example-app`). The first message identifies the project.
+The command leaves task Planners and manually opened tabs alone.
+
+With `--json`, the result looks like
+`{"project":"example-app","terminal":"t7","space":"space-id","reused":false}`.
+Repeat the command to get the same live terminal and Space with `reused: true`.
+Closing the tab or finding the terminal address in another Space makes the next
+request start a fresh session. If Herdr is unavailable, retry when it is back.
+
+In `tq board`, each project can include the saved `session_space` for filtering
+and `session_tab` for navigation when the terminal is live in that Space.
+
 ### Local task keys
 
 New local tasks start at `TASK-1`. Set `task_prefix = "TEAM"` at the top level of

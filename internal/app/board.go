@@ -106,6 +106,11 @@ func (a *App) board(ctx context.Context, load func(*store.Tx) ([]store.Task, err
 		sortTasks(out.Tasks)
 		return out, err
 	}
+	for i, p := range out.Projects {
+		if live, _ := a.projectSessionLive(ctx, p); live {
+			out.Projects[i].SessionTab = p.SessionTerminal
+		}
+	}
 	for i, t := range sessions {
 		out.Tasks[i].SessionTab = a.sessionTab(ctx, t)
 	}

@@ -4,6 +4,7 @@ package agents
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -13,13 +14,14 @@ import (
 )
 
 type Spec struct {
-	Name       string // space name or terminal label
-	Space      string // space to add the tab to; empty or missing — a new one
-	Tab        string
-	Folder     string
-	Argv       []string
-	Task       string // the first message to the agent
-	Background bool   // no tab: post-release checks
+	Name         string // space name or terminal label
+	Space        string // space to add the tab to; empty or missing — a new one
+	Tab          string
+	Folder       string
+	Argv         []string
+	Task         string // the first message to the agent
+	RequireSpace bool
+	Background   bool // no tab: post-release checks
 }
 
 type Handle struct {
@@ -72,8 +74,14 @@ func (Herdr) Start(ctx context.Context, s Spec) (Handle, error) {
 		}
 		out, err := run(ctx, "herdr-app", "do", "space.new", "--name", s.Name, "--tab", s.Tab, "--folder", s.Folder,
 			"--argv", string(argv), "--task", s.Task, "--focus", "false")
-		if h, ok := parseHandle(out, err); ok {
+		if h, ok := parseHandle(out, err); ok && (!s.RequireSpace || h.Space != "") {
 			return h, nil
+		}
+		if s.RequireSpace {
+			if err != nil {
+				return Handle{}, err
+			}
+			return Handle{}, i18n.Errorf("Herdr did not return a terminal and Space ID")
 		}
 	}
 	args := []string{"run", "--bg", "--json", "--no-parent", "--cwd", s.Folder, "--label", "tq=" + s.Name, "--"}
@@ -136,6 +144,12 @@ func (Herdr) State(ctx context.Context, terminal string) (State, error) {
 		return State{}, err
 	}
 	return parseState(out)
+}
+
+func TerminalMissing(err error) bool {
+	var e *xexec.Error
+	var response struct{ Error struct{ Kind string } }
+	return errors.As(err, &e) && json.Unmarshal([]byte(e.Msg), &response) == nil && response.Error.Kind == "not_found"
 }
 
 func parseState(out []byte) (State, error) {

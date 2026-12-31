@@ -475,7 +475,7 @@ func withRegistry(argv []string) []string {
 
 // launchArgv is the agent command: tq registry, Remote Control (if rcName is set), the Claude session
 // (resume or new), and addDirs Claude may access without asking for permission.
-func (a *App) launchArgv(argv []string, t store.Task, rcName, resume string, background bool, addDirs ...string) ([]string, string) {
+func (a *App) launchArgv(argv []string, profile, rcName, resume string, background bool, addDirs ...string) ([]string, string) {
 	session := ""
 	if agents.IsClaude(argv) {
 		for _, d := range addDirs {
@@ -489,7 +489,7 @@ func (a *App) launchArgv(argv []string, t store.Task, rcName, resume string, bac
 			session = newSessionID()
 			argv = agents.ClaudeArgs(argv, "--session-id", session)
 		}
-		if a.cfg.Profiles[t.Profile].RemoteControl && rcName != "" {
+		if a.cfg.Profiles[profile].RemoteControl && rcName != "" {
 			argv = agents.ClaudeArgs(argv, "--remote-control", rcName)
 		}
 	}
@@ -597,7 +597,7 @@ func (a *App) openTab(ctx context.Context, t store.Task, s store.Subtask, st mod
 			dirs = append(dirs, dir)
 		}
 	}
-	argv, session := a.launchArgv(agent, t, rc, resume, st.Background, dirs...)
+	argv, session := a.launchArgv(agent, t.Profile, rc, resume, st.Background, dirs...)
 	h, err := a.Runtime.Exec.Start(ctx, agents.Spec{
 		Name: spaceName(t, s), Space: s.Space, Tab: stageTitle(st), Folder: folder,
 		Argv: argv, Task: task, Background: st.Background,
