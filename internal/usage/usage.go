@@ -50,6 +50,7 @@ type Reading struct {
 	Request   Request
 	Period    Period
 	CheckedAt time.Time
+	RetryAt   time.Time
 	EventAt   time.Time
 	Partial   bool
 	Error     ErrorCode
@@ -95,6 +96,7 @@ type Result struct {
 	Unit      string    `json:"unit"`
 	Period    Period    `json:"period,omitzero"`
 	CheckedAt time.Time `json:"checked_at,omitzero"`
+	RetryAt   time.Time `json:"retry_at,omitzero"`
 	EventAt   time.Time `json:"event_at,omitzero"`
 	Partial   bool      `json:"partial"`
 	Error     ErrorCode `json:"error,omitempty"`
@@ -129,6 +131,9 @@ func NewReport(now time.Time, readings ...Reading) Report {
 			continue
 		}
 
+		if r.Error == ErrRateLimited && result.acceptTime(r.RetryAt) {
+			result.RetryAt = r.RetryAt
+		}
 		if !result.acceptTime(r.CheckedAt) {
 			result.CheckedAt = time.Time{}
 		}

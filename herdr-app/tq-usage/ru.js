@@ -1,7 +1,5 @@
 export const RU = {
   "Usage": "Расход",
-  "Demo": "Демо",
-  "Demo data": "Тестовые данные",
   "Subscription limits": "Лимиты подписки",
   "Token usage": "Расход токенов",
   "Refresh": "Обновить",

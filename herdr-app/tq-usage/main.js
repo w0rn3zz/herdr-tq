@@ -1,8 +1,8 @@
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { checking, openOverlay, props, settings, shared, setShared, theme, window } from "herdr";
+import { checking, openOverlay, props, settings, shared, setShared, theme } from "herdr";
 import { RU } from "./ru.js";
-import { demo } from "./demo.js";
+import { due, fetchUsage, finish, intervals } from "./metrics.js";
 
 function tr(key, ...args) {
   const text = props()?.language === "ru" ? RU[key] ?? key : key;
@@ -34,13 +34,15 @@ function amount(n) {
 }
 
 function period(row) {
-  return row.hours % 24 ? tr("{0}h", row.hours) : tr("{0}d", row.hours / 24);
+  if (!row.minutes) return "—";
+  if (row.minutes % 60) return tr("{0}m", row.minutes);
+  return row.minutes % 1440 ? tr("{0}h", row.minutes / 60) : tr("{0}d", row.minutes / 1440);
 }
 
-function status(source, now, interval, reset) {
+function status(source, now, interval, reset, expired) {
   const age = now - source.checked;
-  const stale = source.checked != null && (Boolean(source.error) || age >= 2 * interval * 60000 || (reset != null && reset <= now));
-  const problem = source.error ? tr("Read error") : source.loading ? tr("Loading…") : "";
+  const stale = source.checked != null && (expired || Boolean(source.error) || age >= 2 * interval * 60000 || (reset != null && reset <= now));
+  const problem = source.error ? tr("Read error") : source.loading ? tr("Loading…") : source.partial ? tr("Partial") : "";
   const time = source.checked == null ? (source.error ? tr("No data") : "") : tr("{0} ago", duration(age));
   const label = [problem, stale && tr("Stale"), time].filter(Boolean).join(" · ") || tr("No data");
   return { label, fresh: !stale && source.checked != null, stale };
@@ -49,41 +51,99 @@ function status(source, now, interval, reset) {
 function summarize(data, now) {
   const sources = [data.limits, data.codex, data.opencode].filter(Boolean);
   const rows = (data.limits?.rows ?? []).map(row => ({
-    ...row, state: status(data.limits, now, 5, row.reset),
+    ...row, state: status(data.limits, now, intervals.limits, row.reset, row.stale),
   }));
   const fresh = rows.filter(r => r.state.fresh);
   const next = fresh.filter(r => r.reset > now).sort((a, b) =>
     a.reset - b.reset || (a.left ?? Infinity) - (b.left ?? Infinity) ||
-    a.name.localeCompare(b.name) || a.hours - b.hours)[0];
+    a.name.localeCompare(b.name) || a.minutes - b.minutes)[0];
   const warnings = [];
   if (fresh.some(r => r.left === 0 && r !== next)) warnings.push(tr("Exhausted windows"));
   const errors = sources.filter(s => s.error).length;
   if (errors) warnings.push(errors === sources.length ? tr("Error") : tr("Partial"));
-  if (rows.some(r => r.state.stale) || (data.codex && status(data.codex, now, 15).stale) ||
-      (data.opencode && status(data.opencode, now, 1).stale)) warnings.push(tr("Stale"));
+  else if (sources.some(s => s.partial)) warnings.push(tr("Partial"));
+  if (rows.some(r => r.state.stale) || (data.codex && status(data.codex, now, intervals.codex).stale) ||
+      (data.opencode && status(data.opencode, now, intervals.today).stale)) warnings.push(tr("Stale"));
   const delay = next && duration(next.reset - now);
   const title = next ? [next.name, period(next), next.left != null && tr("{0} left", next.left + "%"), tr("Resets in {0}", delay)]
     : [sources.some(s => s.loading) ? tr("Loading…") : tr("Usage")];
-  const hint = [tr("Demo data"), ...title, ...warnings].filter(Boolean).join(" · ");
+  const hint = [...title, ...warnings].filter(Boolean).join(" · ");
   return { rows, next, delay, warnings, hint, alert: warnings.length > 0 || next?.left === 0 };
 }
 
-const refreshed = "tq.usage.demo.refreshed";
+const cache = "tq.usage.metrics";
+const panel = "tq.usage.panel";
 
 export default class Usage extends View {
   init(_props, cx) {
+    this.isPanel = props()?.panel;
     this.days = 1;
     this.width = 268;
-    this.started = props()?.started ?? Date.now();
-    if (!checking()) cx.timer.every(30000, cx => { if (window()?.visible) cx.notify(); });
+    if (checking()) return;
+    if (this.isPanel) {
+      this.select(1);
+      cx.timer.every(1000, cx => cx.notify());
+      return;
+    }
+    // Shared values survive restarts. Never show an earlier session before checking its owner.
+    this.state = {};
+    setShared(panel, null);
+    setShared(cache, {});
+    this.tick(cx);
+    cx.timer.every(1000, cx => this.tick(cx));
+  }
+
+  close() {
+    if (!checking() && this.isPanel) setShared(panel, null);
+  }
+
+  select(days, refresh = false) {
+    this.days = days;
+    setShared(panel, { days, refresh, request: Date.now() });
+  }
+
+  tick(cx) {
+    const now = Date.now();
+    const open = shared(panel);
+    const manual = open?.refresh && open.request !== this.request;
+    this.request = open?.request;
+    const state = this.state;
+    const keys = [];
+    if (!state.limits?.loading && !state.codex?.loading) {
+      if (due("limits", state.limits, now, manual)) keys.push("limits");
+      if (open && due("codex", state.codex, now, manual)) keys.push("codex");
+    }
+    if (keys.length) this.load(cx, keys);
+    if (open) {
+      const key = open.days === 7 ? "week" : "today";
+      if (due(key, state[key], now, manual)) this.load(cx, [key]);
+    }
+    cx.notify();
+  }
+
+  load(cx, keys) {
+    for (const key of keys) this.state[key] = { ...this.state[key], loading: true, started: Date.now() };
+    setShared(cache, this.state);
+    cx.spawn(async cx => {
+      const report = await fetchUsage(keys.length === 2 ? "both" : keys[0]);
+      finish(this.state, keys, report, Date.now());
+      setShared(cache, this.state);
+      cx.notify();
+    });
   }
 
   render() {
     const now = Date.now();
-    const data = demo(Math.max(this.started, shared(refreshed) ?? 0), this.days);
+    const state = this.state ?? shared(cache) ?? {};
+    const open = shared(panel);
+    const data = { limits: state.limits };
+    if (open || this.isPanel) {
+      data.codex = state.codex ?? { loading: true };
+      data.opencode = state[open?.days === 7 ? "week" : "today"] ?? { loading: true };
+    }
     const summary = summarize(data, now);
     const t = theme();
-    if (props()?.panel) return this.panel(t, data, summary, now);
+    if (this.isPanel) return this.panel(t, data, summary, now);
     const { next, delay, alert, hint } = summary;
     const compact = this.width < 238;
     const rail = this.width < 120;
@@ -98,21 +158,10 @@ export default class Usage extends View {
         cx.notify();
       })
       .on_click(() => openOverlay({ mod: "tq-usage", kind: "popup", width: 650, height: 460,
-        props: { panel: true, language: props()?.language, started: this.started } }))
+        props: { panel: true, language: props()?.language } }))
       .child(div().text_color(alert ? t.blocked : t.accent).font_semibold().child(alert ? "!" : "◔"))
-      .when(!rail, el => el.child(div().text_size(10).text_color(t.muted).child(tr("Demo")))
+      .when(!rail, el => el
         .child(div().min_w(0).truncate().child(text)).child("▴"));
-  }
-
-  refresh(cx) {
-    if (this.loading) return;
-    this.loading = true;
-    cx.notify();
-    cx.timer.after(450, cx => {
-      this.loading = false;
-      setShared(refreshed, Date.now());
-      cx.notify();
-    });
   }
 
   panel(t, data, summary, now) {
@@ -130,14 +179,15 @@ export default class Usage extends View {
     };
     const body = v_flex().id("usage-scroll").flex_1().min_h(0).overflow_y_scrollbar().gap(12).pr(10);
     const { limits, codex, opencode } = data;
+    const loading = Object.values(data).some(s => s?.loading);
     if (limits) {
       body.child(row().child(heading(tr("Subscription limits"))).child(space()).child(label(zone(now))));
       if (!summary.rows.length) {
         const empty = limits.checked != null && !limits.error && !limits.loading;
-        body.child(label(empty ? tr("No data") : status(limits, now, 5).label, limits.error ? t.blocked : t.muted));
+        body.child(label(empty ? tr("No data") : status(limits, now, intervals.limits).label, limits.error ? t.blocked : t.muted));
       }
       if (summary.rows.length) {
-        body.child(table([136, 60, 70, 165, 135],
+        body.child(table([125, 53, 65, 155, 168],
           [tr("Provider / group"), tr("Window"), tr("Left"), tr("Reset"), tr("Checked")],
           summary.rows.map(r => [
             r.group, period(r), label(r.left == null ? "—" : r.left + "%", r.left === 0 ? t.blocked : t.foreground),
@@ -156,15 +206,15 @@ export default class Usage extends View {
     };
     if (codex || opencode) body.child(heading(tr("Token usage")));
     if (codex) {
-      source("Codex · " + tr("Account · service dates"), codex, 15);
+      source("Codex · " + tr("Account · service dates"), codex, intervals.codex);
       for (const [date, count] of codex.rows ?? []) {
         body.child(row().child(label(date).w(128)).child(count == null ? tr("— no data") : tr("{0} tokens", amount(count))));
       }
     }
     if (opencode) {
-      source("OpenCode", opencode, 1);
+      source("OpenCode", opencode, intervals.today);
       const range = days => button("days-" + days, days === 1 ? tr("Today") : tr("7 days"), this.days === days,
-        cx => { this.days = days; cx.notify(); });
+        () => this.select(days));
       body.child(row().child(label(tr("This machine · all projects · recorded usage"))).child(space()).child(range(1)).child(range(7)));
       if (opencode.from != null && opencode.to != null) {
         const last = opencode.last == null ? "" : " · " + tr("Last step {0}", stamp(opencode.last));
@@ -175,14 +225,15 @@ export default class Usage extends View {
           [tr("Provider"), tr("Input"), tr("Output"), tr("Reasoning"), tr("Cache read / write")],
           opencode.rows.map(([provider, input, output, reasoning, read, write]) =>
             [provider, amount(input), amount(output), amount(reasoning), amount(read) + " / " + amount(write)])));
-        if (opencode.rows.some(r => r.includes(null))) body.child(label(tr("— zero unconfirmed")));
+        if (opencode.missing) body.child(label(tr("— no data")));
+        if (opencode.unconfirmed) body.child(label(tr("— zero unconfirmed")));
       }
     }
     if (!limits && !codex && !opencode) body.child(label(tr("No data")));
     return v_flex().size_full().p(16).gap(12).bg(t.popover).text_color(t.foreground).text_size(13)
-      .child(row().child(heading(tr("Usage"))).child(label(tr("Demo data")))
+      .child(row().child(heading(tr("Usage")))
         .child(label(summary.warnings.join(" · "), t.blocked)).child(space())
-        .child(button("refresh", this.loading ? tr("Loading…") : tr("Refresh"), false, cx => this.refresh(cx))))
+        .child(button("refresh", loading ? tr("Loading…") : tr("Refresh"), false, () => this.select(this.days, true))))
       .child(body);
   }
 }

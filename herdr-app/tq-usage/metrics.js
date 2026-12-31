@@ -1,0 +1,75 @@
+import { exec, home, readTextFile } from "herdr";
+
+export const intervals = { limits: 5, codex: 15, today: 1, week: 1 };
+const timestamp = value => value ? Date.parse(value) : null;
+
+function reading(key, result) {
+  const metrics = result.metrics;
+  const data = { checked: timestamp(result.checked_at), partial: result.partial };
+  if (key === "limits") {
+    data.rows = metrics.map(m => {
+      const name = !m.group || m.group === "codex" ? "Codex" : "Codex / " + m.group;
+      return { name, group: name === "Codex" ? "ChatGPT / Codex" : name,
+        minutes: m.period.window_minutes, left: m.value, reset: timestamp(m.reset_at), stale: m.stale };
+    });
+  } else if (key === "codex") {
+    data.rows = metrics.map(m => [m.period.date, m.value]).sort(([a], [b]) => b.localeCompare(a)).slice(0, 7);
+  } else {
+    data.from = timestamp(result.period?.from);
+    data.to = timestamp(result.period?.to);
+    data.last = timestamp(result.event_at);
+    const providers = new Map();
+    for (const m of metrics) {
+      if (!providers.has(m.provider)) providers.set(m.provider, {});
+      providers.get(m.provider)[m.category] = m.unconfirmed_zero ? null : m.value;
+    }
+    data.unconfirmed = metrics.some(m => m.unconfirmed_zero);
+    data.missing = metrics.some(m => !m.unconfirmed_zero && m.value == null);
+    data.rows = Array.from(providers, ([name, v]) => [name, v.input, v.output, v.reasoning, v.cache_read, v.cache_write]);
+  }
+  return data;
+}
+
+export function due(key, source, now, force) {
+  if (!source) return true;
+  if (source.loading || source.retryAt > now) return false;
+  if (force || now >= source.next) return true;
+  return key === "limits" && source.rows?.some(r => r.reset > source.attempt && r.reset <= now);
+}
+
+export function finish(state, keys, report, now) {
+  const started = state[keys[0]]?.started ?? now;
+  const results = keys.map(k => k === "limits" ? report?.limits?.[0] : report?.usage?.[0]);
+  const changed = report?.account_since && report.account_since !== state.account;
+  const signedOut = !report?.account_since && results.some(r => r?.error === "auth");
+  if (changed || (signedOut && state.account)) {
+    delete state.limits;
+    delete state.codex;
+    state.account = report?.account_since;
+  }
+  for (const [i, key] of keys.entries()) {
+    const previous = state[key] ?? {};
+    const result = results[i];
+    const error = result?.error || (!result?.checked_at ? "read" : null);
+    const data = error ? { ...previous, error } : reading(key, result);
+    data.loading = false;
+    data.attempt = started;
+    data.failures = error ? (previous.failures ?? 0) + 1 : 0;
+    data.next = data.attempt + intervals[key] * 60000 * Math.min(8, 2 ** Math.max(0, data.failures - 1));
+    data.retryAt = error === "rate_limited" ? Math.max(data.next, timestamp(result.retry_at) ?? 0) : 0;
+    state[key] = data;
+  }
+}
+
+export async function fetchUsage(source) {
+  try {
+    const saved = await readTextFile(home() + "/.config/tq/bin").catch(() => null);
+    const bin = saved?.trim() || home() + "/.local/bin/tq";
+    const result = await exec(bin, ["board-usage", source], { timeout: 15000 });
+    if (result.code !== 0) return;
+    const report = JSON.parse(result.stdout);
+    if (Array.isArray(report.limits) && Array.isArray(report.usage)) return report;
+  } catch {
+    // Process diagnostics may contain credentials.
+  }
+}
