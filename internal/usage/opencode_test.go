@@ -34,16 +34,10 @@ func fakeOpenCode(t *testing.T, script string) {
 
 func TestReadOpenCode(t *testing.T) {
 	fakeOpenCode(t, `case "$*" in
- "stats --json --models --days 0 --standalone")
- echo '{"range":{"from":1798664400000,"to":1798712345678},"steps":0,"models":[],"tokens":{"input":0,"output":0,"reasoning":0,"cache":{"read":0,"write":0}}}' ;;
  "stats --json --models --days 7 --standalone")
  echo '`+sampleStats+`' ;;
  *) exit 1 ;;
 esac`)
-	today := ReadOpenCode(t.Context(), 0)
-	if today.Error != "" || today.Partial || today.CheckedAt.IsZero() || len(today.Metrics) != 0 {
-		t.Fatalf("empty day: %+v", today)
-	}
 	before := time.Now()
 	r := ReadOpenCode(t.Context(), 7)
 	if r.Request != OpenCodeUsage || r.Error != "" || r.Partial || r.CheckedAt.Before(before) ||
@@ -136,5 +130,26 @@ func TestOpenCodeFailure(t *testing.T) {
 	}
 	if ReadOpenCode(t.Context(), 1).Error != ErrInvalid {
 		t.Error("accepted unsupported period")
+	}
+}
+
+func TestOpenCodeEmptyPeriods(t *testing.T) {
+	fakeOpenCode(t, `case "$*" in
+ "stats --json --models --days 0 --standalone") from=1798664400000 ;;
+ "stats --json --models --days 7 --standalone") from=1798146000000 ;;
+ *) exit 1 ;;
+esac
+echo '{"range":{"from":'"$from"',"to":1798712345678},"steps":0,"models":[],"tokens":{"input":0,"output":0,"reasoning":0,"cache":{"read":0,"write":0}}}'`)
+	for days, from := range map[int]string{0: "2026-12-30T21:00:00Z", 7: "2026-12-24T21:00:00Z"} {
+		r := ReadOpenCode(t.Context(), days)
+		if r.CheckedAt.IsZero() {
+			t.Fatalf("days %d: missing check time", days)
+		}
+		r.CheckedAt = checked
+		checkJSON(t, NewReport(checked, r), `{"limits":[],"usage":[{
+			"source":"opencode","scope":"local_all_projects","unit":"tokens",
+			"checked_at":"2026-12-31T11:00:00Z","partial":false,"metrics":[],
+			"period":{"from":"`+from+`","to":"2026-12-31T10:19:05.678Z"}
+		}]}`)
 	}
 }

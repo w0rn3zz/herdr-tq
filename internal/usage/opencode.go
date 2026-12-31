@@ -78,7 +78,7 @@ func parseOpenCode(data []byte, checked time.Time) Reading {
 		return r
 	}
 	r.CheckedAt = checked
-	period := Period{From: time.UnixMilli(*stats.Range.From).UTC(), To: time.UnixMilli(*stats.Range.To).UTC()}
+	r.Period = Period{From: time.UnixMilli(*stats.Range.From).UTC(), To: time.UnixMilli(*stats.Range.To).UTC()}
 	r.Partial = stats.Models == nil
 	providers := make(map[string]*tokenCounts)
 	var order []string
@@ -124,7 +124,7 @@ func parseOpenCode(data []byte, checked time.Time) Reading {
 	}
 	for _, id := range order {
 		for i, value := range providers[id] {
-			m := Metric{Provider: id, Period: period, Category: openCodeCategories[i], Value: value}
+			m := Metric{Provider: id, Period: r.Period, Category: openCodeCategories[i], Value: value}
 			if value != nil && *value == 0 {
 				m.Value = nil
 				m.UnconfirmedZero = true
