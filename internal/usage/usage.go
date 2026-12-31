@@ -48,6 +48,7 @@ func (code ErrorCode) safe() ErrorCode {
 // CheckedAt belongs to the last successful read, even when a refresh fails.
 type Reading struct {
 	Request   Request
+	Period    Period
 	CheckedAt time.Time
 	EventAt   time.Time
 	Partial   bool
@@ -92,6 +93,7 @@ type Result struct {
 	Source    string    `json:"source"`
 	Scope     string    `json:"scope"`
 	Unit      string    `json:"unit"`
+	Period    Period    `json:"period,omitzero"`
 	CheckedAt time.Time `json:"checked_at,omitzero"`
 	EventAt   time.Time `json:"event_at,omitzero"`
 	Partial   bool      `json:"partial"`
@@ -120,6 +122,9 @@ func NewReport(now time.Time, readings ...Reading) Report {
 			result.Source, result.Scope, result.Unit = "codex", "account", "tokens"
 		case OpenCodeUsage:
 			result.Source, result.Scope, result.Unit = "opencode", "local_all_projects", "tokens"
+			if result.acceptTime(r.Period.From) && result.acceptTime(r.Period.To) {
+				result.Period = Period{From: r.Period.From, To: r.Period.To}
+			}
 		default:
 			continue
 		}
