@@ -442,14 +442,14 @@ export class SpaceList {
     });
   }
 
-  orchestrator(project, space, t, narrow, id = project.key) {
+  orchestrator(project, space, t, narrow, id = project.key, active = space?.active) {
     const title = this.bindings.orchestratorTitle ?? "Orchestrator";
     const busy = this.opening.has(project.key);
     return h_flex().id("orchestrator-" + id).h(28).flex_none().items_center()
       .px(narrow ? 2 : 8).gap(5).rounded(6).cursor_pointer().text_size(13)
-      .tooltip(project.name + " · " + title).text_color(space?.active ? t.foreground : t.muted)
-      .when(space?.active, el => el.bg(t.selected).font_bold())
-      .when(!space?.active, el => el.hover(s => s.bg(t.hover)))
+      .tooltip(project.name + " · " + title).text_color(active ? t.foreground : t.muted)
+      .when(active, el => el.bg(t.selected).font_bold())
+      .when(!active, el => el.hover(s => s.bg(t.hover)))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click((_e, cx) => this.openSession(project.key, cx))
       .when(Boolean(space), el => el.on_mouse_down("right", () => this.menu(space)))
@@ -588,11 +588,15 @@ export class SpaceList {
   grouped(t, collapsed, sp, ms, colors) {
     const key = this.bindings.currentProject();
     const ordered = this.ordered(sp, ms);
+    const openByID = new Map(sp.map(space => [space.id, space]));
     const rows = key ? ordered.filter(r => (r.binding?.project || "*") === key && r.binding?.role !== "orchestrator") : ordered;
     const fromIndex = this.pressed === null ? -1 : sp.findIndex(s => s.id === this.pressed);
     const renderRow = (r, index, items) => {
       if (r.project) return this.projectHeader(r, t, collapsed);
-      if (r.orchestrator) return this.orchestrator(r.orchestrator, r.w, t, collapsed, r.id);
+      if (r.orchestrator) {
+        const session = openByID.get(r.orchestrator.session_space);
+        return this.orchestrator(r.orchestrator, session, t, collapsed, r.id, Boolean(r.w?.active));
+      }
       if (r.members) return this.taskHeader(r, t, collapsed);
       if (r.binding) return this.boundSpace(r, t, collapsed, !items[index + 1]?.binding);
       const fill = markFill(t, colors[r.w.id]);

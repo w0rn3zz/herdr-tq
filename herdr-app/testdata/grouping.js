@@ -374,3 +374,21 @@ assert.ok("flex_none" in pinned().props);
 assert.equal(root.nodes.at(-1).props.id, "sheet-spaces");
 assert.ok("overflow_y_scrollbar" in root.nodes.at(-1).props);
 assert.equal(root.nodes.at(-2), pinned());
+
+open = [
+  { id: "session-one", name: "One", active: true },
+  { id: "dev", name: "Agent", machine: "remote" },
+];
+view = start();
+await refreshSessions();
+function checkSharedSession(localCount, indicator) {
+  const labels = draw();
+  const sessions = rows.filter(r => r.props.tooltip === "One · Coordinator");
+  assert.deepEqual(labels.filter(label => label.startsWith("One")), ["One" + localCount + "…", "One1…"]);
+  assert.deepEqual(sessions.map(r => r.nodes[0].props.bg), [indicator, indicator]);
+  assert.equal(view.spaces.activeAt, localCount ? rows.indexOf(sessions[0]) : -1);
+  assert.equal(sessions[1].props.bg, undefined);
+}
+checkSharedSession(1, graphite.ansi2);
+open.shift();
+checkSharedSession(0, undefined);

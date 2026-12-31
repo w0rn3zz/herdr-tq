@@ -112,10 +112,11 @@ On the board, press P, click **…** beside a project and choose **Open orchestr
 You can also run `tq project session example-app`. Both open the agent tab on demand.
 Selecting a project alone never starts an agent.
 
-While the Space is open, **Example App · Orchestrator** appears above the task groups
-in that project and in All projects. Click the row to return to the Space. Closing
-the Space removes the row and its count. Archiving the project hides it from the
-picker and keeps its open orchestrator in All projects.
+Every active project keeps its **Orchestrator** row above the task groups. Click it
+to start a session or return to its terminal. The dot shows the same session on
+every machine where the project appears. Closing the Space clears the dot everywhere
+and reduces the count on the machine that hosted it. Click again to start a new session.
+Archiving the project hides it from the picker and keeps its open orchestrator in All projects.
 The agent uses `default_profile` and starts in the project folder or, for a project
 without a path, in `<tasks_dir>/projects/example-app` (by default
 `~/.herdr/tq/projects/example-app`). The first message identifies the project.
