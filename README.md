@@ -108,13 +108,15 @@ clone links. Files, tasks and the project record remain. Repeat init with the sa
 
 ### Project orchestrator
 
-On the board, press P, click **…** beside a project and choose **Open orchestrator**.
-You can also run `tq project session example-app`. Both open the agent tab on demand.
+On the board, press P to select a project, then click **Orchestrator** beside the
+project selector. The button is hidden in **All projects** and **No project**.
+In Spaces, click **Orchestrator** in a project group or above the filtered task list.
 Selecting a project alone never starts an agent.
 
-Every active project keeps its **Orchestrator** row above the task groups. Click it
-to start a session or return to its terminal. The dot shows the same session on
-every machine where the project appears. Closing the Space clears the dot everywhere
+Both controls run `tq project session example-app --json` with the selected project's
+key and focus the returned terminal. You can start from either place and return from
+the other. A filled dot marks the same open Space on the board and in Spaces across
+machines. Closing the Space clears the dot everywhere
 and reduces the count on the machine that hosted it. Click again to start a new session.
 Archiving the project hides it from the picker and keeps its open orchestrator in All projects.
 The agent uses `default_profile` and starts in the project folder or, for a project
