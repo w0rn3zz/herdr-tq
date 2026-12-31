@@ -87,6 +87,14 @@ quick = [
   {stage = "Review",  handler = "human", title = "PR on review"},
   {stage = "Done",    handler = "terminal"},
 ]
+# For repositories without remotes. Keep the commit on the subtask branch after Test.
+local = [
+  {stage = "Todo",        handler = "human"},
+  {stage = "Dev",         handler = "agent", skill = "tq/dev"},
+  {stage = "Self-review", handler = "agent", skill = "tq/review", on_changes = "Dev", max_rounds = 2},
+  {stage = "Test",        handler = "agent", skill = "tq/test", continue = "Dev"},
+  {stage = "Done",        handler = "terminal"},
+]
 # No PR: after Test the agent merges the branch into the default branch and pushes. With a releases
 # adapter Release becomes a watcher stage: {stage = "Release", handler = "watch", until = "release_started"}.
 direct = [

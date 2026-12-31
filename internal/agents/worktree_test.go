@@ -63,3 +63,23 @@ func TestLocalWorktree(t *testing.T) {
 		t.Fatal("reused the wrong branch")
 	}
 }
+
+func TestUnsavedRemoteError(t *testing.T) {
+	dir := t.TempDir()
+	sh(t, dir, "git", "init", "-q", "-b", "task")
+	sh(t, dir, "git", "commit", "-q", "--allow-empty", "-m", "init")
+	bin := t.TempDir()
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("REAL_GIT", realGit)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	script := "#!/bin/sh\nif [ \"$1\" = remote ]; then exit 128; fi\nexec \"$REAL_GIT\" \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Unsaved(t.Context(), dir, "task"); err == nil {
+		t.Fatal("git remote failed with empty output")
+	}
+}

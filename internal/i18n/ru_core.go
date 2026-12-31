@@ -35,6 +35,7 @@ func init() {
 		"%s is not a git repository":                                                         "%s — не git-репозиторий",
 		"%s is taken by a worktree of another repository: %s":                                "%s занят worktree другого репозитория: %s",
 		"uncommitted files: %d":                                                              "незакоммиченных файлов: %d",
+		"local commits require a completed subtask with a known branch":                      "для сохранения локальных коммитов нужна завершённая подзадача с известной веткой",
 		"unpushed commits: %d":                                                               "незапушенных коммитов: %d",
 		"%s has uncommitted changes — commit and push":                                       "в %s незакоммиченные изменения — закоммить и запушь",
 		"commit %s is not in %s":                                                             "коммита %s нет в %s",

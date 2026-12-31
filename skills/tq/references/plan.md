@@ -94,6 +94,11 @@ and read them alongside the description. Carry relevant constraints into subtask
 ## Planning
 
 - Bring from the tracker — `tq import KEY`.
+- Before proposing a code route, run `git -C <clone> remote` for each repository. Offer `--route local`
+  only if the command succeeds with empty output. Any remote, even without `origin`, keeps the usual
+  workflow. Git, network and authentication errors are blockers to investigate, never proof of no remote.
+  Explain that `local` keeps the commit on the subtask branch after self-review and tests. If the route is
+  missing, consult `references/setup.md`. Never change a selected route without my agreement.
 - Break down: gather context (ticket, links, code), discuss the solution with me, propose subtasks — one
   per PR/service: suffix, title, route (by how it is rolled out; routes with explanations are in `[routes]` in `~/.config/tq/config.toml`), repository, dependencies. After "ok" —
   `tq sub add … --repo <clone> --note "…"`; a route that works with code does not take a subtask without

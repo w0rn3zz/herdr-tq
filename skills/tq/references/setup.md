@@ -48,6 +48,9 @@ Read the whole config first.
     waits for an event of any system (an approval, a signature): a `signals` adapter or `tq signal`
     reports it, and the stage needs no repository. An agent stage right after a watch stage starts by itself
     once the watcher moves the subtask, as after another agent's report; a move by the person starts nothing;
+  - The example `local` route is for repositories with no remotes. Dev commits to the subtask branch,
+    Self-review can return changes to Dev, and Test ends the route. Closing the agent or task after Done
+    removes a clean worktree and keeps its branch and commit. No merge or publication is required.
   - `push = true` on an agent stage — the agent merges into the default branch itself, no PR; tq
     records the pushed commit for release lookup (`references/push.md`). For people who work without PRs;
   - `workdir = "project"` on a tab agent stage works in the original project folder. Use the

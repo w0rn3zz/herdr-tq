@@ -45,11 +45,15 @@ func (a *App) StopAgents(ctx context.Context, taskRef, suffix string) (Stopped, 
 	// it is the easiest one to ask what that is.
 	var remove []store.Worktree
 	if s.Status != model.SubActive {
+		var completedBranch string
+		if s.Status == model.SubDone {
+			completedBranch = s.Branch
+		}
 		for _, w := range ws {
 			if !dirExists(w.Path) {
 				continue
 			}
-			left, err := a.git().Unsaved(ctx, w.Path)
+			left, err := a.git().Unsaved(ctx, w.Path, completedBranch)
 			if err != nil {
 				return out, err
 			}
