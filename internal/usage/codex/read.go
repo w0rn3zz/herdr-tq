@@ -14,13 +14,12 @@ import (
 const initialize = `{"id":1,"method":"initialize","params":{"clientInfo":{"name":"tq","version":"1"}}}
 `
 
-const requests = `{"method":"initialized"}
-{"id":2,"method":"account/rateLimits/read","params":{"excludeResetCreditDetails":true}}
-{"id":3,"method":"account/usage/read","params":{}}
-`
+type Queries struct {
+	Limits, Tokens bool
+}
 
 // Read starts a fresh server because daily buckets carry no verifiable owner.
-func Read(ctx context.Context) (limits, tokens usage.Reading) {
+func Read(ctx context.Context, q Queries) (limits, tokens usage.Reading) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "codex", "app-server", "--stdio")
@@ -57,7 +56,19 @@ func Read(ctx context.Context) (limits, tokens usage.Reading) {
 	scanner := bufio.NewScanner(out)
 	scanner.Buffer(nil, 4<<20)
 	ready := false
-	pending := map[int]*usage.Reading{2: &limits, 3: &tokens}
+	pending := make(map[int]*usage.Reading)
+	requests := `{"method":"initialized"}
+`
+	if q.Limits {
+		pending[2] = &limits
+		requests += `{"id":2,"method":"account/rateLimits/read","params":{"excludeResetCreditDetails":true}}
+`
+	}
+	if q.Tokens {
+		pending[3] = &tokens
+		requests += `{"id":3,"method":"account/usage/read","params":{}}
+`
+	}
 	for scanner.Scan() {
 		var msg response
 		if json.Unmarshal(scanner.Bytes(), &msg) != nil {
