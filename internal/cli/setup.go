@@ -137,6 +137,10 @@ func runSetup(paths config.Paths, from string, out *strings.Builder) (ok bool) {
 	} else {
 		line(true, i18n.T("Spaces mod installed: %s", dest))
 	}
+	if _, _, err := installMod(appHome, "tq-usage"); err != nil {
+		line(false, i18n.T("Usage mod: %v", err))
+		return ok
+	}
 	created, err = installLayout(appHome)
 	switch {
 	case err != nil:

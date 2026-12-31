@@ -177,3 +177,48 @@ exit 1
 		t.Fatal("wrote shared state while Herdr was running")
 	}
 }
+
+func TestUsageSidebar(t *testing.T) {
+	const footer = `{"type":"block","id":"sidebar-footer","content":{"mod":"sheet-side","props":{"part":"foot"}}}`
+	const layout = `{"type":"column","id":"sidebar","size":{"px":193},"children":[` + spacesBlock + `,` + footer + `]}`
+	for _, upgrade := range []bool{false, true} {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "layouts")
+		if err := os.Mkdir(path, 0755); err != nil {
+			t.Fatal(err)
+		}
+		target := filepath.Join(path, "tq.json")
+		writeFixture(t, filepath.Join(path, "main.json"), layout)
+		if upgrade {
+			writeFixture(t, target, strings.Replace(layout, "sheet-side", "tq-spaces", 1))
+			writeFixture(t, filepath.Join(dir, "shared.json"), `{"layout":"other"}`)
+		}
+		for i := 0; i < 2; i++ {
+			created, err := installLayout(dir)
+			if err != nil || created != (!upgrade && i == 0) {
+				t.Fatalf("created %v, error %v", created, err)
+			}
+			b, err := os.ReadFile(target)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got struct {
+				Size     struct{ Px int }
+				Children []struct {
+					ID      string
+					Content struct{ Mod string }
+				}
+			}
+			if err := json.Unmarshal(b, &got); err != nil || got.Size.Px != 193 || len(got.Children) != 3 ||
+				got.Children[0].Content.Mod != "tq-spaces" || got.Children[1].Content.Mod != "tq-usage" ||
+				got.Children[2].ID != "sidebar-footer" {
+				t.Fatalf("unexpected layout %s: %v", b, err)
+			}
+			if upgrade {
+				if b, err := os.ReadFile(filepath.Join(dir, "shared.json")); err != nil || string(b) != `{"layout":"other"}` {
+					t.Fatal("changed selection")
+				}
+			}
+		}
+	}
+}

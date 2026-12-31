@@ -13,6 +13,7 @@ import (
 // Files that may hold Cyrillic: translation catalogs and Russian search words for Russian-speaking users.
 var cyrillicAllowed = []string{
 	"internal/i18n/",
+	"herdr-app/tq-usage/ru.js",
 	"herdr-app/tq-board/main.js",  // RU catalog of the board
 	"herdr-app/tq-board/mod.json", // palette search words
 	"skills/tq/SKILL.md",          // Russian trigger phrases in the description
