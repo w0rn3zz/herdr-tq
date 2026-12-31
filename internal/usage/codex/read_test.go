@@ -102,7 +102,10 @@ func TestIndependentFailures(t *testing.T) {
 func TestAccountChange(t *testing.T) {
 	server(t, single+"\n"+`{"method":"account/updated","params":{"reason":"unknown"}}
 {"id":3,"result":{"dailyUsageBuckets":[]}}`)
-	l, u, _ := Read(t.Context(), true, true)
+	l, u, account := Read(t.Context(), true, true)
+	if !account.Invalidated || !account.Since.IsZero() {
+		t.Fatal("missing account invalidation")
+	}
 	for _, r := range []usage.Reading{l, u} {
 		if r.Error != usage.ErrAuth || len(r.Metrics) != 0 || !r.CheckedAt.IsZero() {
 			t.Fatal("retained metrics across account change")

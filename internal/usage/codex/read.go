@@ -28,12 +28,20 @@ const limitsRequest = `{"id":2,"method":"account/rateLimits/read","params":{"exc
 const usageRequest = `{"id":3,"method":"account/usage/read","params":{}}
 `
 
+type AccountState struct {
+	Since       time.Time `json:"account_since,omitzero"`
+	Invalidated bool      `json:"account_invalidated,omitempty"`
+}
+
 // Daily buckets carry no owner. Check the account in the same fresh server as the readings.
-func Read(ctx context.Context, wantLimits, wantTokens bool) (limits, tokens usage.Reading, since time.Time) {
+func Read(ctx context.Context, wantLimits, wantTokens bool) (limits, tokens usage.Reading, account AccountState) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "codex", "app-server", "--stdio")
-	fail := func(code usage.ErrorCode) (usage.Reading, usage.Reading, time.Time) {
+	fail := func(code usage.ErrorCode) (usage.Reading, usage.Reading, AccountState) {
+		if code == usage.ErrAuth {
+			account = AccountState{Invalidated: true}
+		}
 		if ctx.Err() != nil {
 			code = usage.ErrTimeout
 		}
@@ -43,7 +51,7 @@ func Read(ctx context.Context, wantLimits, wantTokens bool) (limits, tokens usag
 			}
 			return usage.Reading{Request: request, Error: code}
 		}
-		return discard(usage.CodexLimits, limits), discard(usage.CodexUsage, tokens), since
+		return discard(usage.CodexLimits, limits), discard(usage.CodexUsage, tokens), account
 	}
 	in, err := cmd.StdinPipe()
 	if err != nil {
@@ -68,7 +76,7 @@ func Read(ctx context.Context, wantLimits, wantTokens bool) (limits, tokens usag
 	if _, err = in.Write([]byte(initialize)); err != nil {
 		return fail(usage.ErrRead)
 	}
-	limits, tokens, since = fail(usage.ErrRead)
+	limits, tokens, account = fail(usage.ErrRead)
 	scanner := bufio.NewScanner(out)
 	scanner.Buffer(nil, 4<<20)
 	ready := false
@@ -91,8 +99,11 @@ func Read(ctx context.Context, wantLimits, wantTokens bool) (limits, tokens usag
 		}
 		if msg.Method != "" {
 			if ready && msg.Method == "account/updated" && msg.Params.Reason != "workspaceRoutingReady" {
-				since = time.Time{}
-				return fail(usage.ErrAuth)
+				ownerPending = false
+				ownerError = usage.ErrAuth
+				if len(pending) == 0 {
+					break
+				}
 			}
 			continue
 		}
@@ -115,8 +126,8 @@ func Read(ctx context.Context, wantLimits, wantTokens bool) (limits, tokens usag
 			if msg.Error != nil {
 				ownerError = msg.Error.category()
 			} else {
-				since = accountSince(msg.Result)
-				if since.IsZero() {
+				account.Since = accountSince(msg.Result)
+				if account.Since.IsZero() {
 					ownerError = usage.ErrAuth
 				}
 			}

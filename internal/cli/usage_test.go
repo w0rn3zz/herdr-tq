@@ -67,31 +67,56 @@ func TestBoardUsageRetryWithoutOwner(t *testing.T) {
 	const limited = `{"id":2,"error":{"code":429,"data":{"headers":{"Retry-After":"1200"}}}}`
 	const failed = `{"id":4,"error":{"code":-1,"message":"secret"}}`
 	const tokens = `{"id":3,"result":{"dailyUsageBuckets":[{"startDate":"2026-01-03","tokens":91}]}}`
-	for _, responses := range []string{limited + "\n" + tokens + "\n" + failed, failed + "\n" + tokens + "\n" + limited} {
+	const signedOut = `{"id":4,"result":{"account":null}}`
+	for _, tc := range []struct {
+		source, responses string
+		invalidated       bool
+	}{
+		{"both", limited + "\n" + tokens + "\n" + failed, false},
+		{"both", failed + "\n" + tokens + "\n" + limited, false},
+		{"limits", signedOut + "\n" + limited, true},
+		{"limits", limited + "\n" + signedOut, true},
+	} {
 		server := `#!/bin/sh
 set -eu
 read -r init
 echo '{"id":1,"result":{}}'
-for i in 1 2 3 4; do read -r line; done
-echo '` + responses + `'
+for i in 1 2 3; do read -r line; done
+echo '` + tc.responses + `'
 `
 		if err := os.WriteFile(filepath.Join(dir, "codex"), []byte(server), 0700); err != nil {
 			t.Fatal(err)
 		}
 		var out, stderr bytes.Buffer
 		before := time.Now()
-		if Run(t.Context(), []string{"board-usage", "both"}, &out, &stderr) != 0 || stderr.Len() != 0 || strings.Contains(out.String(), "secret") {
+		if Run(t.Context(), []string{"board-usage", tc.source}, &out, &stderr) != 0 || stderr.Len() != 0 || strings.Contains(out.String(), "secret") {
 			t.Fatal("failed or unsafe output")
 		}
-		var report usage.Report
-		if json.Unmarshal(out.Bytes(), &report) != nil || len(report.Limits) != 1 || len(report.Usage) != 1 {
+		var report struct {
+			usage.Report
+			Invalidated bool `json:"account_invalidated"`
+		}
+		if json.Unmarshal(out.Bytes(), &report) != nil || len(report.Limits) != 1 || strings.Contains(out.String(), "account_since") {
 			t.Fatal("invalid report")
 		}
-		limit, days := report.Limits[0], report.Usage[0]
+		if report.Invalidated != tc.invalidated {
+			t.Errorf("account invalidation = %v, want %v", report.Invalidated, tc.invalidated)
+		}
+		limit := report.Limits[0]
 		if limit.Error != usage.ErrRateLimited || limit.RetryAt.Before(before.Add(20*time.Minute)) {
 			t.Error("lost retry deadline")
 		}
-		if days.Error != usage.ErrRead || len(days.Metrics) != 0 || !days.CheckedAt.IsZero() || strings.Contains(out.String(), "account_since") {
+		if tc.source == "limits" {
+			if len(report.Usage) != 0 {
+				t.Error("unexpected token reading")
+			}
+			continue
+		}
+		if len(report.Usage) != 1 {
+			t.Fatal("missing usage error")
+		}
+		days := report.Usage[0]
+		if days.Error != usage.ErrRead || len(days.Metrics) != 0 || !days.CheckedAt.IsZero() {
 			t.Error("retained unverified data")
 		}
 	}

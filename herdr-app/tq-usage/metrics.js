@@ -46,13 +46,13 @@ function rememberRetry(state, key, result, next) {
 }
 
 export function finish(state, keys, report, now, verify = false) {
-  if (verify && !report?.account_since) {
+  if (report?.account_invalidated || (verify && !report?.account_since)) {
     delete state.account;
     for (const key of ["limits", "codex"]) {
       const next = now + intervals[key] * 60000;
       const result = key === "limits" ? report?.limits?.[0] : report?.usage?.[0];
       if (result?.error === "rate_limited") rememberRetry(state, key, result, next);
-      state[key] = { error: "read", next };
+      state[key] = { error: report?.account_invalidated ? "auth" : "read", next };
     }
     return;
   }

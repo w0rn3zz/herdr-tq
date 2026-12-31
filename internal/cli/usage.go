@@ -12,13 +12,13 @@ import (
 
 func boardUsage(ctx context.Context, source string, out io.Writer) int {
 	var readings []usage.Reading
-	var since time.Time
+	var account codex.AccountState
 	switch source {
 	case "owner":
-		_, _, since = codex.Read(ctx, false, false)
+		_, _, account = codex.Read(ctx, false, false)
 	case "limits", "codex", "both":
-		limits, tokens, at := codex.Read(ctx, source != "codex", source != "limits")
-		since = at
+		limits, tokens, owner := codex.Read(ctx, source != "codex", source != "limits")
+		account = owner
 		if source != "codex" {
 			readings = append(readings, limits)
 		}
@@ -36,8 +36,8 @@ func boardUsage(ctx context.Context, source string, out io.Writer) int {
 	}
 	response := struct {
 		usage.Report
-		AccountSince time.Time `json:"account_since,omitzero"`
-	}{usage.NewReport(time.Now(), readings...), since}
+		codex.AccountState
+	}{usage.NewReport(time.Now(), readings...), account}
 	if json.NewEncoder(out).Encode(response) != nil {
 		return 1
 	}

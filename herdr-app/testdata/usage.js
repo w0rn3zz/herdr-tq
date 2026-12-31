@@ -129,16 +129,20 @@ function setShared(key, value) { values.set(key, structuredClone(value)); }
 function home() { return "/home"; }
 async function readTextFile() { return "/bin/tq\n"; }
 let owner = report.account_since;
+let limitsOverride;
 async function exec(bin, args) {
   assert.equal(bin, "/bin/tq");
   assert.equal(args[0], "board-usage");
   const source = args[1];
   calls.push(source);
+  if (source === "limits" && limitsOverride) return { code: 0, stdout: JSON.stringify(limitsOverride) };
   if (source === "owner") {
     return { code: 0, stdout: JSON.stringify({ account_since: owner, limits: [], usage: [] }) };
   }
   const result = ["today", "week"].includes(source) ? { limits: [], usage: [local] } : {
-    ...report, account_since: owner, limits: [{ ...limitsResult, metrics: [] }],
+    ...report, account_since: owner,
+    limits: [{ checked_at: iso(clock), metrics: [{ ...limitsResult.metrics[0], reset_at: iso(clock + 3600000) }] }],
+    usage: [{ ...tokensResult, checked_at: iso(clock) }],
   };
   return { code: 0, stdout: JSON.stringify(result) };
 }
@@ -218,3 +222,24 @@ assert.equal(offline.visibleData().codex.rows, undefined);
 assert.equal(sidebar.visibleData().limits.rows, undefined);
 assert.ok(offline.visibleData().opencode.rows.length);
 await tick(35.4, []);
+
+owner = iso(clock);
+offline.select(1, true);
+await tick(35.4, ["both", "today"]);
+assert.ok(offline.visibleData().codex.rows.length);
+assert.ok(summarize(offline.visibleData(), clock).next);
+const retryAt = clock + 25 * 60000;
+limitsOverride = {
+  account_invalidated: true, usage: [],
+  limits: [{ error: "rate_limited", retry_at: iso(retryAt), metrics: [] }],
+};
+await tick(40.4, ["limits", "today"]);
+const afterLogout = offline.visibleData();
+assert.equal(sidebar.state.account, undefined);
+assert.equal(afterLogout.limits.rows, undefined);
+assert.equal(summarize(afterLogout, clock).next, undefined);
+assert.equal(afterLogout.codex.rows, undefined);
+assert.equal(afterLogout.codex.checked, undefined);
+assert.ok(afterLogout.opencode.rows.length);
+assert.equal(due("limits", sidebar.state, retryAt - 1, true), false);
+assert.equal(due("limits", sidebar.state, retryAt), true);
