@@ -238,18 +238,25 @@ and runs `tq setup`. For a local development build, follow the instructions abov
 Update with `tq selfupdate`: it installs the latest release in place of the current binary and reruns
 `tq setup`.
 
-`tq setup` creates `~/.config/tq/config.toml`, installs the `tq-board` and `tq-spaces` mods in Herdr app and the agent
+`tq setup` creates `~/.config/tq/config.toml`, installs the `tq-board`, `tq-spaces` and `tq-usage` mods in Herdr app and the agent
 skills, and starts the watcher (a launchd agent on macOS, a systemd user timer on Linux). It is
 idempotent: run it again after an upgrade.
 
 Start Herdr once before setup so it creates `layouts/main.json`. On first install, setup copies
-that layout to `layouts/tq.json` and selects it. Only the Spaces block changes. It uses
+that layout to `layouts/tq.json` and selects it. The Spaces block uses
 `tq-spaces` for the list and the original `sheet-side` for its context menu. The shipped
 layout and mods stay intact. With Herdr closed, the selection takes effect at next launch.
 
 To go back, run `herdr-app do layout.switch --name main`. Use `--name tq` to switch back to tq.
-Later runs update both mods while keeping the existing `tq.json` and your current selection.
-For development, symlink either mod directory under `~/.config/herdr-app/mods/` to its
+Later runs update the mods and keep your current selection. Setup adds a usage button above
+`sidebar-footer` in a tq sidebar with `tq-spaces`, including on upgrade. It skips layouts
+without that footer or with an existing usage block.
+
+The usage button previews **demo data** in the language selected at installation. Hover for
+the next reset and warnings, or click for subscription windows, Codex account dates and local
+OpenCode providers. Today and 7 days change only OpenCode. Refresh reloads the sample data.
+
+For development, symlink any mod directory under `~/.config/herdr-app/mods/` to its
 source in `herdr-app/`. Setup skips linked directories. Set `HERDR_APP_HOME` to use another profile.
 
 Then ask your agent to **"set up tq"** — the `tq` skill walks through the config with you: routes,

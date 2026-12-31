@@ -30,7 +30,7 @@ func TestModSyntax(t *testing.T) {
 	if err != nil {
 		t.Skip("no node: cannot check the mod syntax")
 	}
-	for _, name := range []string{"tq-board/project-filter.js", "tq-board/main.js", "tq-spaces/main.js", "tq-spaces/spaces.js", "tq-spaces/bindings.js"} {
+	for _, name := range []string{"tq-usage/main.js", "tq-usage/ru.js", "tq-usage/demo.js", "tq-board/project-filter.js", "tq-board/main.js", "tq-spaces/main.js", "tq-spaces/spaces.js", "tq-spaces/bindings.js"} {
 		src, err := Mod.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)
@@ -282,5 +282,32 @@ assert.deepEqual(view.spaces.ordinary(live), [user]);
 	cmd.Stdin = strings.NewReader("class View {}\n" + script.String())
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("global space: %v\n%s", err, out)
+	}
+}
+
+func TestUsage(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("no node: cannot test usage")
+	}
+	imports := regexp.MustCompile(`(?m)^import .*;`)
+	var script strings.Builder
+	script.WriteString("class View {}\n")
+	for _, name := range []string{"ru.js", "demo.js", "main.js"} {
+		src, err := Mod.ReadFile("tq-usage/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		script.Write(imports.ReplaceAll(src, nil))
+	}
+	test, err := os.ReadFile("testdata/usage.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	script.Write(test)
+	cmd := exec.Command(node, "--input-type=module")
+	cmd.Stdin = strings.NewReader(script.String())
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("usage: %v\n%s", err, out)
 	}
 }

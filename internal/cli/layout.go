@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -19,25 +20,48 @@ import (
 func installLayout(home string) (bool, error) {
 	dir := filepath.Join(home, "layouts")
 	path := filepath.Join(dir, "tq.json")
-	// The layout belongs to the user after creation, including the choice to switch away.
-	if _, err := os.Lstat(path); !os.IsNotExist(err) {
+	info, err := os.Lstat(path)
+	existing := err == nil
+	src := filepath.Join(dir, "main.json")
+	if existing {
+		if !info.Mode().IsRegular() {
+			return false, nil
+		}
+		src = path
+	} else if !os.IsNotExist(err) {
 		return false, err
 	}
-	raw, err := os.ReadFile(filepath.Join(dir, "main.json"))
+	raw, err := os.ReadFile(src)
 	if err != nil {
 		return false, err
 	}
 	var root map[string]any
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
-	if !json.Valid(raw) || dec.Decode(&root) != nil || replaceSpaces(root) != 1 {
-		return false, i18n.Errorf("expected exactly one sheet-side Spaces block in layouts/main.json")
+	valid := json.Valid(raw) && dec.Decode(&root) == nil
+	if existing {
+		if !valid || !addUsage(root) {
+			return false, nil
+		}
+	} else {
+		if !valid || replaceSpaces(root) != 1 {
+			return false, i18n.Errorf("expected exactly one sheet-side Spaces block in layouts/main.json")
+		}
+		addUsage(root)
 	}
 	tmp, err := writeLayoutJSON(dir, root)
 	if err != nil {
 		return false, err
 	}
 	defer os.Remove(tmp)
+	if existing {
+		// Herdr may save a resize while setup is running.
+		current, err := os.ReadFile(path)
+		if err != nil || !bytes.Equal(current, raw) {
+			return false, err
+		}
+		return false, os.Rename(tmp, path)
+	}
 	// Publish a complete file to Herdr's watcher without replacing a concurrent install.
 	if err = os.Link(tmp, path); errors.Is(err, os.ErrExist) {
 		return false, nil
@@ -49,6 +73,44 @@ func installLayout(home string) (bool, error) {
 		return false, errors.Join(err, os.Remove(path))
 	}
 	return true, nil
+}
+
+func addUsage(root map[string]any) bool {
+	var sidebar map[string]any
+	var spaces, taken bool
+	var visit func(map[string]any, bool)
+	visit = func(node map[string]any, inSidebar bool) {
+		content, _ := node["content"].(map[string]any)
+		if node["id"] == "sidebar" && node["type"] == "column" {
+			sidebar = node
+			inSidebar = true
+		}
+		spaces = spaces || (inSidebar && content["mod"] == "tq-spaces")
+		taken = taken || node["id"] == "tq-usage" || content["mod"] == "tq-usage"
+		children, _ := node["children"].([]any)
+		for _, child := range children {
+			block, _ := child.(map[string]any)
+			visit(block, inSidebar)
+		}
+	}
+	visit(root, false)
+	if !spaces || taken {
+		return false
+	}
+	children, _ := sidebar["children"].([]any)
+	for i, child := range children {
+		block, _ := child.(map[string]any)
+		if block["id"] != "sidebar-footer" {
+			continue
+		}
+		usage := map[string]any{
+			"type": "block", "id": "tq-usage", "size": map[string]int{"px": 36},
+			"content": map[string]any{"mod": "tq-usage", "props": map[string]string{"language": i18n.Language()}},
+		}
+		sidebar["children"] = slices.Insert(children, i, any(usage))
+		return true
+	}
+	return false
 }
 
 func isSpacesPart(props map[string]any) bool {

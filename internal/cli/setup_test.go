@@ -74,7 +74,7 @@ func TestInstallModAndConfig(t *testing.T) {
 	if b, err := os.ReadFile(filepath.Join(app, "shared.json")); err != nil || string(b) != `{"layout":"main"}` {
 		t.Fatalf("selection changed: %s %v", b, err)
 	}
-	for _, name := range []string{"tq-board", "tq-spaces"} {
+	for _, name := range []string{"tq-board", "tq-spaces", "tq-usage"} {
 		mods := filepath.Join(app, "mods", name)
 		os.RemoveAll(mods)
 		src := t.TempDir()
