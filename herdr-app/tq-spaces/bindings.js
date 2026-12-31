@@ -1,6 +1,6 @@
 import { exec, home, readTextFile, spaces } from "herdr";
 
-function indexTasks(tasks) {
+function indexSpaces(tasks, projects, orchestratorTitle = "Orchestrator") {
   const bySpace = new Map();
   let launching = false;
   for (const task of tasks) {
@@ -12,6 +12,11 @@ function indexTasks(tasks) {
       if (run?.mode === "tab" && run.status === "running" && !run.terminal) launching = true;
       if (sub.space) bySpace.set(sub.space, { key, title, project, role: "subtask", suffix: sub.suffix });
     }
+  }
+  for (const p of projects) {
+    if (p.session_space) bySpace.set(p.session_space, {
+      project: p.key, role: "orchestrator", title: p.name + " · " + orchestratorTitle,
+    });
   }
   return { bySpace, launching };
 }
@@ -65,8 +70,9 @@ export class TaskBindings {
         const result = await exec(bin, ["board", "--all"], { timeout: 15000 });
         if (result.code !== 0) return;
         const board = JSON.parse(result.stdout);
-        const { bySpace, launching } = indexTasks(board.tasks);
-        const projects = (board.projects ?? []).filter(p => !p.archived);
+        const allProjects = board.projects ?? [];
+        const { bySpace, launching } = indexSpaces(board.tasks, allProjects, board.orchestrator_title);
+        const projects = allProjects.filter(p => !p.archived);
         const signature = JSON.stringify([[...bySpace], launching, projects, board.project_titles, board.planner_title]);
         this.marker = board.data_dir === this.dataDir ? marker : undefined;
         this.dataDir = board.data_dir || this.dataDir;

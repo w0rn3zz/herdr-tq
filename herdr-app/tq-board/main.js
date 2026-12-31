@@ -184,6 +184,7 @@ const RU = {
   "Next: {0}": "Дальше: {0}",
   "Code": "Код",
   "Open in {0}": "Открыть в {0}",
+  "Open orchestrator": "Открыть оркестратор",
   "Open instructions": "Открыть инструкции",
   "Open in IDE": "Открыть в IDE",
   "custom text": "свой текст",
@@ -475,7 +476,8 @@ export default class Board extends View {
   async tq(args) {
     await this.binPath();
     const argv = this.demo ? ["env", `TQ_HOME=${this.dataDir}`, `TQ_CONFIG=${this.dataDir}/config.toml`, this.bin, ...args] : [this.bin, ...args];
-    const r = await exec(argv[0], argv.slice(1), { timeout: SLOW_COMMANDS.has(args[0]) ? SLOW_TIMEOUT : TQ_TIMEOUT });
+    const slow = SLOW_COMMANDS.has(args[0]) || (args[0] === "project" && args[1] === "session");
+    const r = await exec(argv[0], argv.slice(1), { timeout: slow ? SLOW_TIMEOUT : TQ_TIMEOUT });
     let body = null;
     try { body = JSON.parse(r.stdout); } catch { /* text output or empty */ }
     return { code: r.code, body, stdout: r.stdout, stderr: r.stderr };
@@ -1343,6 +1345,7 @@ export default class Board extends View {
 
     ];
     if (p.key) {
+      rows.push(this.button(t, "project-session", tr("Open orchestrator"), "", () => this.openSession(["project", "session", p.key])));
       if (this.picker.count != null && this.projectFolder.value() === (p.path ?? "")) {
         rows.push(div().text_size(12).text_color(t.muted).child(this.picker.count < 0
           ? tr("Could not read the folder") : tr("Repositories found: {0}", this.picker.count)));
@@ -1786,10 +1789,10 @@ export default class Board extends View {
 
 
 
-  async startPlanner(task) {
-    const r = await this.tq(["session", task.key, "--json"]);
-    if (r.code !== 0) notify({ title: "tq", body: r.body?.error?.message || r.stderr || tr("could not start the agent"), level: "error" });
-    else if (r.body?.terminal) goToTab(r.body.terminal);
+  async openSession(args) {
+    const r = await this.tq([...args, "--json"]);
+    if (r.code !== 0 || !r.body?.terminal) notify({ title: "tq", body: r.body?.error?.message || r.stderr || tr("could not start the agent"), level: "error" });
+    else goToTab(r.body.terminal);
   }
 
   // Answer fields: InputState cannot be created during render, so it happens after load.
@@ -2045,7 +2048,7 @@ export default class Board extends View {
       left.length ? tr("Cleans up after closed subtasks {0}: agents and worktrees, the branches stay; anything unsaved is left alone", left.join(", ")) : "",
     ].filter(Boolean).join(". ");
     return { title: tr("Agent"), note, buttons: [
-      task.status !== "done" && this.agentButton(t, task.session_tab, () => this.startPlanner(task)),
+      task.status !== "done" && this.agentButton(t, task.session_tab, () => this.openSession(["session", task.key])),
       (task.session_tab || task.agents_left_open) && this.button(t, "task-agent-stop", tr("Close agent"), "danger", (cx) => this.act(cx, ["stop", task.key], tr("Agents of {0} closed", task.key)))] };
   }
 

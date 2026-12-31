@@ -88,7 +88,7 @@ function fixture() {
     const board = start("board", ["project-filter", "main"], "Board");
     const list = side.spaces;
     list.taskHeader = group => group.key;
-    list.taskSpace = list.compact = list.row = r => r.w.id;
+    list.boundSpace = list.compact = list.row = r => r.w.id;
     return {
       board, side, bindings: list.bindings,
       pick(key) { board.picker = { mode: "filter" }; board.pickProject(board.cx, key); },
@@ -398,4 +398,28 @@ test("a second filter selection before the snapshot arrives supersedes the direc
   release();
   await flush();
   assert.equal(board.sel, null);
+});
+
+test("the project menu opens only on click and follows the returned terminal even on reuse", async () => {
+  const { open, clicks, stats } = fixture();
+  const { board } = open();
+  await flush();
+  board.input = board.dialog = () => {};
+  const calls = [];
+  board.tq = async args => {
+    calls.push([...args]);
+    return { code: 0, body: { terminal: "tab-" + args[2], reused: calls.length === 3 } };
+  };
+  for (const key of ["one", "two", "one"]) {
+    board.picker = { edit: { key, repos: [], session_tab: "stale" } };
+    board.projectEditor({});
+    assert.equal(calls.length, stats.actions.length);
+    clicks.get("project-session")({}, board.cx);
+    await flush();
+    assert.deepEqual(calls.at(-1), ["project", "session", key, "--json"]);
+    const [action, target] = stats.actions.at(-1);
+    assert.equal(action, "pane.focus");
+    assert.equal(target.terminal, "tab-" + key);
+  }
+  assert.equal(stats.actions.length, 3);
 });

@@ -50,7 +50,7 @@ function start() {
   view.init({}, cx);
   view.spaces.persist = true;
   Object.assign(view.spaces.bindings, {
-    ...indexTasks(tasks), checkedSpaces: new Set(open.map(s => s.id)),
+    ...indexSpaces(tasks, []), checkedSpaces: new Set(open.map(s => s.id)),
     plannerTitle: "Planner", projects: [{ key: "one", name: "One" }],
   });
   view.spaces.git['[null,"ordinary"]'] = { repo: "repo", name: "Same", branch: "main" };
@@ -279,3 +279,45 @@ await pending;
 assert.equal(notifications, 1, "ending a launch must wake the list even without a binding change");
 list.ordered(open, []);
 assert.deepEqual(commands, [["space.move", { id: "another", index: 2 }]]);
+
+commands.length = 0;
+open = ["dev", "ordinary", "planner"].map(id => ({ id, folder: id, name: "Same" }));
+view = start();
+const projects = [{ key: "one", name: "One" }, { key: "two", name: "Two" }];
+async function refreshSessions() {
+  result = { code: 0, stdout: JSON.stringify({ tasks, projects, orchestrator_title: "Coordinator" }) };
+  view.spaces.bindings.refresh(refreshCx);
+  await pending;
+}
+await refreshSessions();
+assert.deepEqual(draw(), ["A· First", "Planner", "code", "Same"]);
+for (const project of projects) {
+  project.session_space = "session-" + project.key;
+  open.push({ id: project.session_space, name: "Same", active: project.key === "two" });
+}
+await refreshSessions();
+const first = "One · Coordinator", second = "Two · Coordinator";
+assert.deepEqual(draw(), [first, second, "A· First", "Planner", "code", "Same"]);
+assert.equal(view.spaces.activeAt, 1);
+assert.deepEqual(draw("one"), [first, "A· First", "Planner", "code"]);
+assert.deepEqual(draw("*"), ["Same"]);
+assert.deepEqual([...view.spaces.bindings.counts(open)], [["", 5], ["one", 3], ["*", 1], ["two", 1]]);
+for (const narrow of [false, true]) {
+  assert.deepEqual(draw("two", narrow), [second]);
+  assert.equal(rows[0].props.tooltip, second);
+  click(0);
+  assert.deepEqual(commands.splice(0), [["space.select", { id: "session-two" }]]);
+  await refreshSessions();
+}
+projects[1].archived = true;
+await refreshSessions();
+assert.deepEqual(view.spaces.bindings.projects.map(p => p.key), ["one"]);
+assert.deepEqual(draw(), [first, second, "A· First", "Planner", "code", "Same"]);
+assert.deepEqual(draw("*"), ["Same"]);
+assert.equal(view.spaces.bindings.counts(open).get("*"), 1);
+projects[1].archived = false;
+await refreshSessions();
+assert.deepEqual(draw("two"), [second]);
+open.pop();
+assert.deepEqual(draw("two"), []);
+assert.equal(view.spaces.bindings.counts(open).has("two"), false);

@@ -362,9 +362,10 @@ export class SpaceList {
     const now = Date.now();
     const list = sp.map((w, i) => {
       const key = locations[i].key;
-      if (!this.shown.has(w.id) && (key in this.git || now - (this.born[w.id] ??= now) > 1500))
+      const binding = this.bindings.bySpace.get(w.id);
+      if (!this.shown.has(w.id) && (binding?.role === "orchestrator" || key in this.git || now - (this.born[w.id] ??= now) > 1500))
         this.shown.add(w.id);
-      return { w, i, g: this.git[key] ?? null, binding: this.bindings.bySpace.get(w.id) };
+      return { w, i, g: this.git[key] ?? null, binding };
     });
     const mains = new Set(list.filter((r) => !r.binding && r.g && !r.g.linked).map((r) => r.g.repo));
     const nested = (r) => !r.binding && r.g?.linked && mains.has(r.g.repo);
@@ -418,6 +419,7 @@ export class SpaceList {
 
   taskRows(rows) {
     const groups = new Map();
+    const sessions = [];
     const result = [];
     for (const row of rows) {
       if (!row.binding) {
@@ -425,6 +427,10 @@ export class SpaceList {
         continue;
       }
       const { key, title, role } = row.binding;
+      if (role === "orchestrator") {
+        sessions.push(row);
+        continue;
+      }
       let group = groups.get(key);
       if (!group) {
         const id = JSON.stringify([row.w.machine ?? null, key]);
@@ -439,7 +445,7 @@ export class SpaceList {
       else group.members.push(row);
       if (group.folded && row.w.active) group.active = true;
     }
-    return result.flatMap(r => r.members && !r.folded ? [r, ...r.members] : [r]);
+    return sessions.concat(result.flatMap(r => r.members && !r.folded ? [r, ...r.members] : [r]));
   }
 
   taskHeader(group, t, narrow) {
@@ -471,19 +477,20 @@ export class SpaceList {
       .when(folded, el => el.child(div().flex_none().child(count)));
   }
 
-  taskSpace({ w, binding }, t, narrow, last) {
+  boundSpace({ w, binding }, t, narrow, last) {
+    const standalone = binding.role === "orchestrator";
     const planner = binding.role === "planner";
-    const label = planner ? this.bindings.plannerTitle : binding.suffix;
+    const label = standalone ? binding.title : planner ? this.bindings.plannerTitle : binding.suffix;
     return h_flex().id("space-" + w.id).h(26).flex_none().rounded(6).items_center()
       .px(narrow ? 2 : 8).cursor_pointer()
-      .when(!narrow, el => el.relative().pl(25).gap(5)
+      .when(!narrow && !standalone, el => el.relative().pl(25).gap(5)
         .child(div().absolute().left(14).top(0).w(1).h(last ? 13 : 26).bg(t.border))
         .child(svg(planner ? "mods/tq-spaces/list.svg" : "mods/workspace-chrome/git-branch.svg")
           .size(14).flex_none().text_color(t.muted)))
       .text_size(narrow ? 11 : 13).text_color(w.active ? t.foreground : t.muted)
       .when(w.active, el => el.bg(t.selected).font_bold())
       .when(!w.active, el => el.hover(s => s.bg(t.hover)))
-      .tooltip(binding.key + " · " + label)
+      .tooltip(standalone ? label : binding.key + " · " + label)
       .on_click(() => run("space.select", { id: w.id }))
       .on_mouse_down("right", () => this.menu(w))
       .child(div().min_w(0).flex_1().truncate().child(label));
@@ -497,7 +504,7 @@ export class SpaceList {
     const fromIndex = this.pressed === null ? -1 : sp.findIndex(s => s.id === this.pressed);
     const draw = (r, index, items) => {
       if (r.members) return this.taskHeader(r, t, collapsed);
-      if (r.binding) return this.taskSpace(r, t, collapsed, !items[index + 1]?.binding);
+      if (r.binding) return this.boundSpace(r, t, collapsed, !items[index + 1]?.binding);
       const fill = markFill(t, colors[r.w.id]);
       return collapsed ? this.compact(r, t, fill) : this.row(r, t, fill, fromIndex, sp);
     };
