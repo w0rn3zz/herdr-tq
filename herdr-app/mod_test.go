@@ -227,9 +227,11 @@ assert.equal(list.globalID, "global1");
 list.bindings.projects = [{key: "one"}];
 list.bindings.bySpace.set("task", {project:"one", key:"A"});
 list.bindings.bySpace.set("global1", {project:"one"});
+list.projectHeader = group => group.project.key;
+list.orchestrator = () => "Orchestrator";
 list.taskHeader = group => group.key;
-list.boundSpace = list.row = list.compact = r => r.w.id;
-for (const [key, count, expected] of [["", 3, ["user","A","task","other"]], ["*", 2, ["user","other"]], ["one", 1, ["A","task"]]]) {
+list.boundSpace = list.row = list.compact = r => r.afterProjects ? { mt: () => r.w.id } : r.w.id;
+for (const [key, count, expected] of [["", 3, ["one","Orchestrator","A","task","user","other"]], ["*", 2, ["user","other"]], ["one", 1, ["A","task"]]]) {
   list.bindings.project = key;
   view.openGlobal(cx);
   assert.deepEqual(calls.pop(), ["space.select", {id: "global1"}]);
@@ -248,7 +250,7 @@ const setShared = (key, value) => {
 list.machinesLoaded = true;
 list.bindings.project = "";
 snapshot = [pin, user];
-assert.deepEqual(list.rows({}, false, list.ordinary(snapshot), snapshot), ["user"]);
+assert.deepEqual(list.rows({}, false, list.ordinary(snapshot), snapshot), ["one","Orchestrator","user"]);
 assert.deepEqual(colors, { user: "ansi3", global1: "#123456" });
 snapshot = [user];
 list.rows({}, false, list.ordinary(snapshot), snapshot);

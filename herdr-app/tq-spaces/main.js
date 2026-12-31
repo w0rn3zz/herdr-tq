@@ -200,6 +200,7 @@ export default class TQSpaces extends View {
     const allSpaces = spaces();
     const global = allSpaces.find(s => s.id === this.spaces.globalID);
     const ordinary = this.spaces.ordinary(allSpaces);
+    const project = this.spaces.bindings.projects.find(p => p.key === this.spaces.bindings.currentProject());
     const spaceRows = this.spaces.rows(t, narrow, ordinary, allSpaces);
     const active = allSpaces.find(s => s.active)?.id;
     if (active !== this.revealed || this.spaces.activeAt !== this.revealedAt || this.narrow !== narrow) {
@@ -218,6 +219,8 @@ export default class TQSpaces extends View {
       .child(this.heading(t, narrow ? "" : "Spaces").mt(1).mx(narrow ? 0 : 8)
         .when(narrow, el => el.justify_center().px(0))
         .child(this.button(t, "sheet-new-space", "plus", "New space", () => run("space.new"))))
+      .when(Boolean(project), el => el.child(this.spaces.orchestrator(project,
+        ordinary.find(s => s.id === project.session_space), t, narrow).mx(narrow ? 0 : 8)))
       .child(v_flex().id("sheet-spaces").flex_1().min_h(0).px(narrow ? 0 : 8)
         .overflow_y_scrollbar().mode("hover").track_scroll(this.scroll)
         .on_size_change((_size, cx) => {
