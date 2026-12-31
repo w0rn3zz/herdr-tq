@@ -256,6 +256,9 @@ The usage button previews **demo data** in the language selected at installation
 the next reset and warnings, or click for subscription windows, Codex account dates and local
 OpenCode providers. Today and 7 days change only OpenCode. Refresh reloads the sample data.
 
+Run `tq usage --json` for live readings. Select individual requests with `--only` and use
+`--days 7` for a week of OpenCode usage. See the [usage JSON contract](docs/usage.md).
+
 For development, symlink any mod directory under `~/.config/herdr-app/mods/` to its
 source in `herdr-app/`. Setup skips linked directories. Set `HERDR_APP_HOME` to use another profile.
 

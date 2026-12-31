@@ -29,6 +29,9 @@ const (
 
 var commands = []command{
 	{group: "", name: "setup", flags: []string{"from EXAMPLE"}, help: "install everything: config, board and Spaces mods in Herdr app, watcher; --from — your own config example, e.g. your company's"},
+	{group: "", name: "usage", args: "--json", flags: []string{"only REQUEST", "days N"},
+		help: "read Codex limits and token usage from Codex and OpenCode",
+		more: []string{"repeat --only for codex-limits, codex-usage or opencode-usage (default: all)", "--days 0 (today) or 7 applies to OpenCode only"}},
 	{group: "", name: "version", help: "print the tq version"},
 	{group: "", name: "selfupdate", help: "update tq to the latest release and rerun tq setup"},
 	{group: "", name: "init", flags: []string{"force", "from EXAMPLE"}, help: "only create ~/.config/tq/config.toml from the example"},

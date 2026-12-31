@@ -35,6 +35,13 @@ func init() {
 		"print the tq version":                         "показать версию tq",
 		"update tq to the latest release and rerun tq setup": "обновить tq до последнего релиза и заново выполнить tq setup",
 
+		"--json":       "--json",
+		"only REQUEST": "only ЗАПРОС",
+		"read Codex limits and token usage from Codex and OpenCode":                    "показать лимиты Codex и расход токенов Codex и OpenCode",
+		"repeat --only for codex-limits, codex-usage or opencode-usage (default: all)": "повторяйте --only для codex-limits, codex-usage или opencode-usage (по умолчанию все)",
+		"--days 0 (today) or 7 applies to OpenCode only":                               "--days 0 (сегодня) или 7 действует только для OpenCode",
+		"could not write usage report":                                                 "не удалось вывести отчёт об использовании",
+
 		// selfupdate.go
 		"could not check for a new version: %v":                        "не удалось проверить новую версию: %v",
 		"tq %s is a local build, left as is; the latest release is %s": "tq %s — локальная сборка, не трогаю; последний релиз — %s",
