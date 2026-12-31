@@ -105,6 +105,24 @@ for (const key of ["limits", "codex"]) {
   assert.equal(due(key, blocked, now + 5000), true);
 }
 
+for (const key of ["limits", "codex"]) {
+  const unverified = {};
+  finish(unverified, ["limits", "codex"], report, now);
+  const until = now + 1200000;
+  const failure = { error: "rate_limited", retry_at: iso(until) };
+  finish(unverified, ["limits", "codex"], {
+    limits: [key === "limits" ? failure : limitsResult],
+    usage: [key === "codex" ? failure : tokensResult],
+  }, now, true);
+  assert.equal(unverified.limits.rows, undefined);
+  assert.equal(unverified.codex.rows, undefined);
+  assert.equal(due(key, unverified, now + 1000, true), false);
+  assert.equal(due(key, unverified, now + 300000), false);
+  finish(unverified, [], { account_since: report.account_since }, now + 301000, true);
+  assert.equal(due(key, unverified, until - 1), false);
+  assert.equal(due(key, unverified, until), true);
+}
+
 const values = new Map(), calls = [], pending = [];
 function shared(key) { return values.get(key); }
 function setShared(key, value) { values.set(key, structuredClone(value)); }

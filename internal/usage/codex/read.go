@@ -37,7 +37,13 @@ func Read(ctx context.Context, wantLimits, wantTokens bool) (limits, tokens usag
 		if ctx.Err() != nil {
 			code = usage.ErrTimeout
 		}
-		return usage.Reading{Request: usage.CodexLimits, Error: code}, usage.Reading{Request: usage.CodexUsage, Error: code}, since
+		discard := func(request usage.Request, r usage.Reading) usage.Reading {
+			if r.Error == usage.ErrRateLimited {
+				return usage.Reading{Request: request, Error: r.Error, RetryAt: r.RetryAt}
+			}
+			return usage.Reading{Request: request, Error: code}
+		}
+		return discard(usage.CodexLimits, limits), discard(usage.CodexUsage, tokens), since
 	}
 	in, err := cmd.StdinPipe()
 	if err != nil {
@@ -77,6 +83,7 @@ func Read(ctx context.Context, wantLimits, wantTokens bool) (limits, tokens usag
 		requests += usageRequest
 	}
 	ownerPending := true
+	var ownerError usage.ErrorCode
 	for scanner.Scan() {
 		var msg response
 		if json.Unmarshal(scanner.Bytes(), &msg) != nil {
@@ -104,33 +111,31 @@ func Read(ctx context.Context, wantLimits, wantTokens bool) (limits, tokens usag
 		}
 		if msg.ID == 4 && ownerPending {
 			ownerPending = false
+			// Outstanding requests can still supply Retry-After even when the owner check failed.
 			if msg.Error != nil {
-				return fail(msg.Error.category())
+				ownerError = msg.Error.category()
+			} else {
+				since = accountSince(msg.Result)
+				if since.IsZero() {
+					ownerError = usage.ErrAuth
+				}
 			}
-			since = accountSince(msg.Result)
-			if since.IsZero() {
-				return fail(usage.ErrAuth)
+		} else if r := pending[msg.ID]; r != nil {
+			delete(pending, msg.ID)
+			r.Error = msg.decode(r)
+			if r.Error == "" {
+				r.CheckedAt = time.Now().UTC()
 			}
-			if len(pending) == 0 {
-				return
-			}
-			continue
-		}
-		r := pending[msg.ID]
-		if r == nil {
-			continue
-		}
-		delete(pending, msg.ID)
-		r.Error = msg.decode(r)
-		if r.Error == "" {
-			r.CheckedAt = time.Now().UTC()
 		}
 		if len(pending) == 0 && !ownerPending {
-			return
+			break
 		}
 	}
 	if ownerPending {
 		return fail(usage.ErrRead)
+	}
+	if ownerError != "" {
+		return fail(ownerError)
 	}
 	if ctx.Err() != nil {
 		for _, r := range pending {

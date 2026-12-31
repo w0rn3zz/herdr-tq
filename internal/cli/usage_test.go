@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"go.asvdev.tech/herdr-tq/internal/usage"
 )
@@ -54,6 +55,44 @@ done
 		}
 		if len(result.Usage) > 0 && result.Usage[0].Error != usage.ErrAuth {
 			t.Fatal("missing error")
+		}
+	}
+}
+
+func TestBoardUsageRetryWithoutOwner(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	t.Setenv("HOME", dir)
+	t.Setenv("XDG_CACHE_HOME", dir)
+	const limited = `{"id":2,"error":{"code":429,"data":{"headers":{"Retry-After":"1200"}}}}`
+	const failed = `{"id":4,"error":{"code":-1,"message":"secret"}}`
+	const tokens = `{"id":3,"result":{"dailyUsageBuckets":[{"startDate":"2026-01-03","tokens":91}]}}`
+	for _, responses := range []string{limited + "\n" + tokens + "\n" + failed, failed + "\n" + tokens + "\n" + limited} {
+		server := `#!/bin/sh
+set -eu
+read -r init
+echo '{"id":1,"result":{}}'
+for i in 1 2 3 4; do read -r line; done
+echo '` + responses + `'
+`
+		if err := os.WriteFile(filepath.Join(dir, "codex"), []byte(server), 0700); err != nil {
+			t.Fatal(err)
+		}
+		var out, stderr bytes.Buffer
+		before := time.Now()
+		if Run(t.Context(), []string{"board-usage", "both"}, &out, &stderr) != 0 || stderr.Len() != 0 || strings.Contains(out.String(), "secret") {
+			t.Fatal("failed or unsafe output")
+		}
+		var report usage.Report
+		if json.Unmarshal(out.Bytes(), &report) != nil || len(report.Limits) != 1 || len(report.Usage) != 1 {
+			t.Fatal("invalid report")
+		}
+		limit, days := report.Limits[0], report.Usage[0]
+		if limit.Error != usage.ErrRateLimited || limit.RetryAt.Before(before.Add(20*time.Minute)) {
+			t.Error("lost retry deadline")
+		}
+		if days.Error != usage.ErrRead || len(days.Metrics) != 0 || !days.CheckedAt.IsZero() || strings.Contains(out.String(), "account_since") {
+			t.Error("retained unverified data")
 		}
 	}
 }

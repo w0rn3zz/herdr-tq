@@ -39,11 +39,20 @@ export function due(key, state, now, force) {
   return key === "limits" && source.rows?.some(r => r.reset > source.attempt && r.reset <= now);
 }
 
+function rememberRetry(state, key, result, next) {
+  state.retries ??= {};
+  const until = Math.max(next, timestamp(result.retry_at) ?? 0, state.retries[key]?.until ?? 0);
+  state.retries[key] = { owner: state.account, until };
+}
+
 export function finish(state, keys, report, now, verify = false) {
   if (verify && !report?.account_since) {
     delete state.account;
     for (const key of ["limits", "codex"]) {
-      state[key] = { error: "read", next: now + intervals[key] * 60000 };
+      const next = now + intervals[key] * 60000;
+      const result = key === "limits" ? report?.limits?.[0] : report?.usage?.[0];
+      if (result?.error === "rate_limited") rememberRetry(state, key, result, next);
+      state[key] = { error: "read", next };
     }
     return;
   }
@@ -74,8 +83,7 @@ export function finish(state, keys, report, now, verify = false) {
     data.failures = error ? (previous.failures ?? 0) + 1 : 0;
     data.next = data.attempt + intervals[key] * 60000 * Math.min(8, 2 ** Math.max(0, data.failures - 1));
     if (error === "rate_limited") {
-      state.retries ??= {};
-      state.retries[key] = { owner: state.account, until: Math.max(data.next, timestamp(result.retry_at) ?? 0) };
+      rememberRetry(state, key, result, data.next);
     } else {
       delete state.retries?.[key];
     }
