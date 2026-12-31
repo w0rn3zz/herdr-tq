@@ -27,7 +27,7 @@ Keep the three measurements separate. There is no cross-source total.
 
 | Request | Array | source | scope | unit | Metric fields | Refresh / stale after |
 |---|---|---|---|---|---|---|
-| codex-limits | limits | codex | subscription | remaining_percent | optional group, period.window_minutes, optional reset_at | 5 / 10 min |
+| codex-limits | limits | codex | subscription | remaining_percent | optional group, optional period.window_minutes, optional reset_at | 5 / 10 min |
 | codex-usage | usage | codex | account | tokens | period.date (YYYY-MM-DD, service time zone unknown) | 15 / 30 min |
 | opencode-usage | usage | opencode | local_all_projects | tokens | provider, category, period.from and period.to | 1 / 2 min |
 
@@ -50,6 +50,9 @@ A partial refresh can return a successful window alongside a failed daily reques
 
 - Each result has `metrics` and `partial`. When partial, display available values as incomplete.
   Missing rows, dates or fields do not imply zero. Replace repeated dates instead of adding them.
+- When Codex omits the window duration, the metric has `"period": {}` and the result has
+  `"partial": true`. Show the available percentage and reset time without a duration label.
+  Never substitute zero minutes. Missing duration alone does not make the window stale.
 - Metric `value` is an optional integer. Zero is confirmed. An absent value with
   `unconfirmed_zero: true` means OpenCode reported zero but may have counted missing data as zero.
   Otherwise an absent value is unknown. OpenCode categories are `input`, `output`, `reasoning`,
