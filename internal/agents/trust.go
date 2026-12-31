@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"syscall"
 
 	"go.asvdev.tech/herdr-tq/internal/i18n"
 )
@@ -48,6 +49,16 @@ func claudeConfigs() ([]string, error) {
 }
 
 func TrustIn(path, folder string) error {
+	// Rename replaces the config inode, so tq writers must lock a separate, stable file.
+	lock, err := os.OpenFile(path+".tq.lock", os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		return err
+	}
+
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return err
