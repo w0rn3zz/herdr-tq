@@ -1,0 +1,2 @@
+ALTER TABLE projects ADD COLUMN session_terminal TEXT NOT NULL DEFAULT '';
+ALTER TABLE projects ADD COLUMN session_space TEXT NOT NULL DEFAULT '';

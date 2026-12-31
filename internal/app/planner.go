@@ -66,7 +66,7 @@ func (a *App) StartPlanner(ctx context.Context, taskRef string) (PlannerStarted,
 	b.WriteString("\n" + i18n.T("Working directory `%s` is the task folder: put notes, exports and other artifacts here.", dir) + "\n")
 	agent := a.cfg.AgentFor(t.Profile, model.Stage{})
 	extra, trusted := a.sessionDirs(ctx, t.Profile, v.Subtasks)
-	argv, _ := a.launchArgv(agent, t, t.Key(), "", false, extra...)
+	argv, _ := a.launchArgv(agent, t.Profile, t.Key(), "", false, extra...)
 	if agents.IsClaude(agent) {
 		// tq created the task folder, and I allowed session_dirs and --trust clones myself: no trust dialog.
 		for _, d := range append([]string{dir}, trusted...) {

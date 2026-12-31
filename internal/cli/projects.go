@@ -85,6 +85,20 @@ func (r *runner) project(ctx context.Context, cmd command, args []string, all, n
 	var p store.Project
 	var err error
 	switch op {
+	case "session":
+		if len(args) != 1 {
+			return invalid()
+		}
+		result, err := r.app.StartProjectSession(ctx, args[0])
+		if err != nil {
+			return err
+		}
+		if r.json {
+			r.print(result)
+		} else {
+			fmt.Fprintln(r.out, i18n.T("Project %s · terminal %s · Space %s", result.Project, result.Terminal, result.Space))
+		}
+		return nil
 	case "list", "show", "repos", "current":
 		if len(args) != cmd.min {
 			return invalid()
