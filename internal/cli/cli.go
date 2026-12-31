@@ -101,6 +101,9 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			i18n.SetLanguage(cfg.Language)
 		}
 	}
+	if len(args) > 0 && args[0] == "usage" {
+		return runUsage(ctx, args[1:], stdout, stderr, time.Now)
+	}
 	if len(args) > 0 && (args[0] == "version" || args[0] == "--version") {
 		fmt.Fprintln(stdout, "tq", Version())
 		return 0

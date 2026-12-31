@@ -262,6 +262,9 @@ The mod uses the local Codex and OpenCode CLIs. It sends no model prompts. The C
 an account digest in the user cache to invalidate Codex readings on account changes.
 Herdr shares only display data and refresh state between the sidebar and popup.
 
+Run `tq usage --json` for live readings. Select individual requests with `--only` and use
+`--days 7` for a week of OpenCode usage. See the [usage JSON contract](docs/usage.md).
+
 For development, symlink any mod directory under `~/.config/herdr-app/mods/` to its
 source in `herdr-app/`. Setup skips linked directories. Set `HERDR_APP_HOME` to use another profile.
 

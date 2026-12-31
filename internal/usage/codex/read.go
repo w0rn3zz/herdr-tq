@@ -20,21 +20,35 @@ import (
 const initialize = `{"id":1,"method":"initialize","params":{"clientInfo":{"name":"tq","version":"1"}}}
 `
 
-const accountRequest = `{"method":"initialized"}
-{"id":4,"method":"account/read","params":{"refreshToken":false}}
+const initialized = `{"method":"initialized"}
+`
+const accountRequest = `{"id":4,"method":"account/read","params":{"refreshToken":false}}
 `
 const limitsRequest = `{"id":2,"method":"account/rateLimits/read","params":{"excludeResetCreditDetails":true}}
 `
 const usageRequest = `{"id":3,"method":"account/usage/read","params":{}}
 `
 
+type Queries struct {
+	Limits, Tokens bool
+}
+
 type AccountState struct {
 	Since       time.Time `json:"account_since,omitzero"`
 	Invalidated bool      `json:"account_invalidated,omitempty"`
 }
 
-// Daily buckets carry no owner. Check the account in the same fresh server as the readings.
-func Read(ctx context.Context, wantLimits, wantTokens bool) (limits, tokens usage.Reading, account AccountState) {
+func Read(ctx context.Context, q Queries) (limits, tokens usage.Reading) {
+	limits, tokens, _ = read(ctx, q, false)
+	return
+}
+
+// The board retains readings across invocations, so it must verify the owner in the same server.
+func ReadForBoard(ctx context.Context, q Queries) (usage.Reading, usage.Reading, AccountState) {
+	return read(ctx, q, true)
+}
+
+func read(ctx context.Context, q Queries, checkOwner bool) (limits, tokens usage.Reading, account AccountState) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "codex", "app-server", "--stdio")
@@ -46,7 +60,7 @@ func Read(ctx context.Context, wantLimits, wantTokens bool) (limits, tokens usag
 			code = usage.ErrTimeout
 		}
 		discard := func(request usage.Request, r usage.Reading) usage.Reading {
-			if r.Error == usage.ErrRateLimited {
+			if checkOwner && r.Error == usage.ErrRateLimited {
 				return usage.Reading{Request: request, Error: r.Error, RetryAt: r.RetryAt}
 			}
 			return usage.Reading{Request: request, Error: code}
@@ -81,16 +95,19 @@ func Read(ctx context.Context, wantLimits, wantTokens bool) (limits, tokens usag
 	scanner.Buffer(nil, 4<<20)
 	ready := false
 	pending := map[int]*usage.Reading{}
-	requests := accountRequest
-	if wantLimits {
+	requests := initialized
+	if checkOwner {
+		requests += accountRequest
+	}
+	if q.Limits {
 		pending[2] = &limits
 		requests += limitsRequest
 	}
-	if wantTokens {
+	if q.Tokens {
 		pending[3] = &tokens
 		requests += usageRequest
 	}
-	ownerPending := true
+	ownerPending := checkOwner
 	var ownerError usage.ErrorCode
 	for scanner.Scan() {
 		var msg response
@@ -99,6 +116,9 @@ func Read(ctx context.Context, wantLimits, wantTokens bool) (limits, tokens usag
 		}
 		if msg.Method != "" {
 			if ready && msg.Method == "account/updated" && msg.Params.Reason != "workspaceRoutingReady" {
+				if !checkOwner {
+					return fail(usage.ErrAuth)
+				}
 				ownerPending = false
 				ownerError = usage.ErrAuth
 				if len(pending) == 0 {

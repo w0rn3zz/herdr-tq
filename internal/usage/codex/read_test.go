@@ -43,6 +43,8 @@ read -r extra
 	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
 }
 
+var both = Queries{Limits: true, Tokens: true}
+
 const days = `{"id":3,"result":{"summary":{"lifetimeTokens":999},"dailyUsageBuckets":[
 {"startDate":"2026-01-01","tokens":0},{"startDate":"2026-01-03","tokens":91},
 {"startDate":"2026-01-04","tokens":null},{"startDate":"secret","tokens":20}],"threadUsage":"secret"}}`
@@ -51,7 +53,7 @@ const single = `{"id":2,"result":{"rateLimits":{"limitId":"codex","primary":{"us
 func TestRead(t *testing.T) {
 	server(t, strings.ReplaceAll(days, "\n", "")+"\n"+`{"method":"account/updated","params":{"reason":"workspaceRoutingReady"}}
 {"id":2,"result":{"accountId":"secret","rateLimits":{"primary":{"usedPercent":10}},"rateLimitsByLimitId":{"codex":{"primary":{"usedPercent":100,"windowDurationMins":300,"resetsAt":1},"secondary":{"usedPercent":32,"windowDurationMins":10080}},"secret":{"primary":{"usedPercent":null}}}}}`)
-	limits, tokens, _ := Read(t.Context(), true, true)
+	limits, tokens, _ := ReadForBoard(t.Context(), both)
 	report := usage.NewReport(time.Now(), limits, tokens)
 	data, err := json.Marshal([]any{limits, tokens, report})
 	if err != nil || strings.Contains(string(data), "secret") {
@@ -78,14 +80,14 @@ func TestRead(t *testing.T) {
 
 func TestIndependentFailures(t *testing.T) {
 	server(t, single+"\n"+`{"id":3,"error":{"code":-1,"message":"secret"}}`)
-	l, u, _ := Read(t.Context(), true, true)
+	l, u, _ := ReadForBoard(t.Context(), both)
 	if l.Error != "" || l.Partial || len(l.Metrics) != 1 || *l.Metrics[0].Value != 100 || u.Error != usage.ErrRead || !u.CheckedAt.IsZero() {
 		t.Fatalf("%+v %+v", l, u)
 	}
 
 	server(t, `{"id":2,"error":{"code":429,"message":"secret","data":{"headers":{"Retry-After":"1200"}}}}
 {"id":3,"result":{"dailyUsageBuckets":[{"startDate":"2026-02-01","tokens":7}]}}`)
-	l, u, _ = Read(t.Context(), true, true)
+	l, u, _ = ReadForBoard(t.Context(), both)
 	if time.Until(l.RetryAt) < 19*time.Minute || l.Error != usage.ErrRateLimited || len(l.Metrics) != 0 || u.Error != "" || u.Partial || len(u.Metrics) != 1 || *u.Metrics[0].Value != 7 {
 		t.Fatalf("%+v %+v", l, u)
 	}
@@ -93,7 +95,7 @@ func TestIndependentFailures(t *testing.T) {
 	server(t, single)
 	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
 	defer cancel()
-	l, u, _ = Read(ctx, true, true)
+	l, u, _ = ReadForBoard(ctx, both)
 	if l.Error != "" || len(l.Metrics) != 1 || u.Error != usage.ErrTimeout || len(u.Metrics) != 0 {
 		t.Fatalf("%+v %+v", l, u)
 	}
@@ -102,7 +104,7 @@ func TestIndependentFailures(t *testing.T) {
 func TestAccountChange(t *testing.T) {
 	server(t, single+"\n"+`{"method":"account/updated","params":{"reason":"unknown"}}
 {"id":3,"result":{"dailyUsageBuckets":[]}}`)
-	l, u, account := Read(t.Context(), true, true)
+	l, u, account := ReadForBoard(t.Context(), both)
 	if !account.Invalidated || !account.Since.IsZero() {
 		t.Fatal("missing account invalidation")
 	}
@@ -116,7 +118,7 @@ func TestAccountChange(t *testing.T) {
 func TestInvalidUsage(t *testing.T) {
 	server(t, `{"id":3,"result":{"dailyUsageBuckets":[{"startDate":"2026-01-03","tokens":"secret"}]}}
 `+single)
-	l, u, _ := Read(t.Context(), true, true)
+	l, u, _ := ReadForBoard(t.Context(), both)
 	if l.Error != "" || len(l.Metrics) != 1 || u.Error != usage.ErrInvalid || !u.CheckedAt.IsZero() || len(u.Metrics) != 0 {
 		t.Fatalf("%+v %+v", l, u)
 	}
