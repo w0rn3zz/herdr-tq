@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -217,9 +218,11 @@ func accountSince(raw json.RawMessage) time.Time {
 	path := filepath.Join(dir, "codex-owner")
 	key, _ := json.Marshal([]string{user, result.WorkspaceRouting.ChatGPTAccountID, result.Account.WorkspaceName})
 	digest := sha256.Sum256(key)
-	if data, err := os.ReadFile(path); err == nil && bytes.Equal(data, digest[:]) {
-		if info, err := os.Stat(path); err == nil {
-			return info.ModTime().UTC()
+	if file, err := os.Open(path); err == nil {
+		defer file.Close()
+		data, err := io.ReadAll(io.LimitReader(file, sha256.Size+1))
+		if err == nil && bytes.Equal(data, digest[:]) {
+			return ownerTime(file)
 		}
 	}
 	if os.MkdirAll(dir, 0700) != nil {
@@ -231,10 +234,16 @@ func accountSince(raw json.RawMessage) time.Time {
 	}
 	defer os.Remove(f.Name())
 	_, err = f.Write(digest[:])
-	if f.Close() != nil || err != nil || os.Rename(f.Name(), path) != nil {
+	stamp := ownerTime(f)
+	if f.Close() != nil || err != nil || stamp.IsZero() || os.Rename(f.Name(), path) != nil {
 		return time.Time{}
 	}
-	if info, err := os.Stat(path); err == nil {
+	return stamp
+}
+
+// Another board-usage process can replace the path while this descriptor is open.
+func ownerTime(f *os.File) time.Time {
+	if info, err := f.Stat(); err == nil {
 		return info.ModTime().UTC()
 	}
 	return time.Time{}

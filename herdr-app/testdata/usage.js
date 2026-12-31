@@ -68,17 +68,17 @@ assert.deepEqual(state.codex.rows, [["2026-12-31", 0], ["2026-12-29", 12]]);
 assert.equal(summarize(state, now).next.left, 12);
 assert.equal(summarize(state, now + 60000).next.left, 0);
 assert.equal(summarize(state, now + 600000).next, undefined);
-assert.equal(due("limits", state.limits, now + 59999), false);
-assert.equal(due("limits", state.limits, now + 60000), true);
+assert.equal(due("limits", state, now + 59999), false);
+assert.equal(due("limits", state, now + 60000), true);
 finish(state, ["limits"], report, now + 60000);
-assert.equal(due("limits", state.limits, now + 61000), false);
+assert.equal(due("limits", state, now + 61000), false);
 finish(state, ["codex"], { account_since: report.account_since, usage: [{ error: "auth" }] }, now + 61000);
 assert.equal(summarize(state, now + 61000).next.left, 0);
 assert.equal(state.codex.checked, now);
 assert.equal(status(state.codex, now + 61000, 15).stale, true);
 assert.equal(state.codex.rows[0][1], 0);
 finish(state, ["limits"], { limits: [{ error: "rate_limited", retry_at: iso(now + 900000) }] }, now + 62000);
-assert.equal(due("limits", state.limits, now + 500000, true), false);
+assert.equal(due("limits", state, now + 500000, true), false);
 assert.equal(summarize(state, now + 62000).next, undefined);
 finish(state, ["limits"], { ...report, account_since: iso(now + 1000000) }, now + 1000000);
 assert.equal(state.codex, undefined);
@@ -86,6 +86,24 @@ assert.equal(state.today.rows[0][1], 12);
 finish(state, ["codex"], { usage: [{ error: "auth" }] }, now + 1000001);
 assert.equal(state.limits, undefined);
 assert.equal(state.codex.rows, undefined);
+
+for (const key of ["limits", "codex"]) {
+  const blocked = {};
+  const until = now + 1200000;
+  finish(blocked, ["limits", "codex"], report, now);
+  const failure = { error: "rate_limited", retry_at: iso(until) };
+  finish(blocked, [key], { account_since: report.account_since, limits: [failure], usage: [failure] }, now);
+  finish(blocked, [], undefined, now + 2000, true);
+  assert.equal(blocked[key].rows, undefined);
+  const same = structuredClone(blocked);
+  finish(same, [], { account_since: report.account_since }, now + 5000, true);
+  assert.equal(due(key, same, now + 5000), false);
+  assert.equal(due(key, same, until - 1, true), false);
+  assert.equal(due(key, same, until), true);
+  assert.equal(due(key === "limits" ? "codex" : "limits", same, now + 5000), true);
+  finish(blocked, [], { account_since: iso(now + 5000) }, now + 5000, true);
+  assert.equal(due(key, blocked, now + 5000), true);
+}
 
 const values = new Map(), calls = [], pending = [];
 function shared(key) { return values.get(key); }

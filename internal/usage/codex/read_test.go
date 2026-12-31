@@ -152,3 +152,48 @@ func TestAccountSince(t *testing.T) {
 		t.Fatal("signed out")
 	}
 }
+
+func TestOwnerTimeAfterReplacement(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "codex-owner")
+	if err := os.WriteFile(path, []byte("first"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	first := time.Unix(100, 0)
+	if err := os.Chtimes(path, first, first); err != nil {
+		t.Fatal(err)
+	}
+	reader, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	writer, err := os.CreateTemp(dir, ".owner-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Close()
+	if _, err := writer.WriteString("second"); err != nil {
+		t.Fatal(err)
+	}
+	second := time.Unix(200, 0)
+	if err := os.Chtimes(writer.Name(), second, second); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(writer.Name(), path); err != nil {
+		t.Fatal(err)
+	}
+	if !ownerTime(reader).Equal(first) {
+		t.Fatal("reader picked up replacement timestamp")
+	}
+	third := filepath.Join(dir, "third")
+	if err := os.WriteFile(third, []byte("third"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(third, path); err != nil {
+		t.Fatal(err)
+	}
+	if !ownerTime(writer).Equal(second) {
+		t.Fatal("writer picked up replacement timestamp")
+	}
+}

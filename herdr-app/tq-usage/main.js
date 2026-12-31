@@ -116,7 +116,7 @@ export default class Usage extends View {
       this.pending = new Set(["limits", "codex", open.days === 7 ? "week" : "today"]
         .filter(key => !state[key]?.loading));
     }
-    const requested = key => due(key, state[key], now, this.pending?.has(key));
+    const requested = key => due(key, state, now, this.pending?.has(key));
     if (!this.checkingOwner && !state.limits?.loading && !state.codex?.loading) {
       const keys = [];
       if (requested("limits")) keys.push("limits");

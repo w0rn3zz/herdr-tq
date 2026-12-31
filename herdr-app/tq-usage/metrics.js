@@ -30,9 +30,11 @@ function reading(key, result) {
   return data;
 }
 
-export function due(key, source, now, force) {
+export function due(key, state, now, force) {
+  if (state.retries?.[key]?.until > now) return false;
+  const source = state[key];
   if (!source) return true;
-  if (source.loading || source.retryAt > now) return false;
+  if (source.loading) return false;
   if (force || now >= source.next) return true;
   return key === "limits" && source.rows?.some(r => r.reset > source.attempt && r.reset <= now);
 }
@@ -41,8 +43,7 @@ export function finish(state, keys, report, now, verify = false) {
   if (verify && !report?.account_since) {
     delete state.account;
     for (const key of ["limits", "codex"]) {
-      const retryAt = state[key]?.retryAt ?? 0;
-      state[key] = { error: "read", retryAt, next: now + intervals[key] * 60000 };
+      state[key] = { error: "read", next: now + intervals[key] * 60000 };
     }
     return;
   }
@@ -51,9 +52,17 @@ export function finish(state, keys, report, now, verify = false) {
   const changed = report?.account_since && report.account_since !== state.account;
   const signedOut = !report?.account_since && results.some(r => r?.error === "auth");
   if (changed || (signedOut && state.account)) {
-    delete state.limits;
-    delete state.codex;
     state.account = report?.account_since;
+    for (const key of ["limits", "codex"]) {
+      delete state[key];
+      const retry = state.retries?.[key];
+      if (!retry) continue;
+      if (retry.until <= now || (state.account && retry.owner && retry.owner !== state.account)) {
+        delete state.retries[key];
+      } else {
+        state[key] = { error: "rate_limited", next: retry.until };
+      }
+    }
   }
   for (const [i, key] of keys.entries()) {
     const previous = state[key] ?? {};
@@ -64,7 +73,12 @@ export function finish(state, keys, report, now, verify = false) {
     data.attempt = started;
     data.failures = error ? (previous.failures ?? 0) + 1 : 0;
     data.next = data.attempt + intervals[key] * 60000 * Math.min(8, 2 ** Math.max(0, data.failures - 1));
-    data.retryAt = error === "rate_limited" ? Math.max(data.next, timestamp(result.retry_at) ?? 0) : 0;
+    if (error === "rate_limited") {
+      state.retries ??= {};
+      state.retries[key] = { owner: state.account, until: Math.max(data.next, timestamp(result.retry_at) ?? 0) };
+    } else {
+      delete state.retries?.[key];
+    }
     state[key] = data;
   }
 }
