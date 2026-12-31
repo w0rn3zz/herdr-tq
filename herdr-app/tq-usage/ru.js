@@ -27,6 +27,7 @@ export const RU = {
   "Limits remaining": "Остаток лимитов",
   "Shown in sidebar": "На плашке",
   "Show in sidebar": "Показывать на плашке",
+  "OpenCode may report missing counts as zero.": "OpenCode может принять пропущенные значения за ноль.",
   "Zero unconfirmed": "Ноль не подтверждён",
   "Previously {0}": "Ранее {0}",
   "Exhausted · 0%": "Исчерпано · 0%",

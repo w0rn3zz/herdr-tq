@@ -50,10 +50,9 @@ function status(source, now, interval, reset, expired) {
   return { label, fresh: !stale && source.checked != null, stale };
 }
 
-function summarize(data, now) {
-  const sources = [data.limits, data.codex, data.opencode].filter(Boolean);
-  const rows = (data.limits?.rows ?? []).map(row => ({
-    ...row, state: status(data.limits, now, intervals.limits, row.reset, row.stale),
+function summarize({ limits }, now) {
+  const rows = (limits?.rows ?? []).map(row => ({
+    ...row, state: status(limits, now, intervals.limits, row.reset, row.stale),
   }));
   const fresh = rows.filter(r => r.state.fresh);
   const next = fresh.filter(r => r.left != null && r.reset > now).sort((a, b) =>
@@ -61,11 +60,9 @@ function summarize(data, now) {
     a.name.localeCompare(b.name) || a.minutes - b.minutes)[0];
   const warnings = [];
   if (fresh.some(r => r.left === 0)) warnings.push(tr("Exhausted windows"));
-  const errors = sources.filter(s => s.error).length;
-  if (errors) warnings.push(errors === sources.length ? tr("Error") : tr("Partial"));
-  else if (sources.some(s => s.partial)) warnings.push(tr("Partial"));
-  if (rows.some(r => r.state.stale) || (data.codex && status(data.codex, now, intervals.codex).stale) ||
-      (data.opencode && status(data.opencode, now, intervals.today).stale)) warnings.push(tr("Stale"));
+  if (limits?.error) warnings.push(tr("Error"));
+  else if (limits?.partial) warnings.push(tr("Partial"));
+  if (rows.some(r => r.state.stale)) warnings.push(tr("Stale"));
   const featured = fresh.find(r => r.left === 0) ?? next ?? fresh.find(r => r.left != null);
   return { rows, next, featured, warnings, alert: warnings.length > 0 };
 }
@@ -100,9 +97,12 @@ export default class Usage extends View {
     this.days = 1;
     this.actions = [];
     this.scroll = ScrollHandle.new();
+    this.detailScroll = ScrollHandle.new();
     this.handle = cx.focus_handle();
     if (checking()) return;
     cx.spawn(cx => this.watchConfig(cx));
+    // TQ_CONFIG can point outside the watched directory, including when there is no visible trigger.
+    cx.timer.every(300000, cx => this.reload(cx));
     cx.timer.every(1000, cx => this.tick(cx));
   }
 
@@ -162,7 +162,7 @@ export default class Usage extends View {
 
   toggle(open, cx) {
     this.open = open;
-    this.details = this.source = false;
+    this.details = this.source = this.choosing = false;
     this.agent = this.primary;
     this.days = 1;
     this.provider = null;
@@ -270,7 +270,7 @@ export default class Usage extends View {
     const now = Date.now();
     const data = this.visibleData();
     const t = theme();
-    const summary = summarize({ limits: data.limits }, now);
+    const summary = summarize(data, now);
     const trigger = this.trigger(t, summary, data.limits, now);
     return Popover.new("usage-menu").anchor("bottom_left").trigger(trigger).open(!!this.open)
       .track_focus(this.handle).on_open_change((open, cx) => this.toggle(open, cx))
@@ -278,7 +278,8 @@ export default class Usage extends View {
   }
 
   action(t, id, text, run, selected = false) {
-    this.actions.push({ id, run });
+    const group = id.startsWith("agent-") ? "agent-" : id.startsWith("days-") ? "days-" : null;
+    this.actions.push({ id, run, group, selected, item: this.bodyIndex });
     return div().id(id).px(6).py(4).rounded(5).cursor_pointer().text_size(12)
       .text_color(selected ? t.foreground : t.accent)
       .when(selected, el => el.bg(t.selected))
@@ -291,25 +292,27 @@ export default class Usage extends View {
   }
 
   back() {
-    this.details = false;
+    this.details = this.choosing = false;
     this.cursor = "usage-link";
     this.source = false;
     this.pending = null;
   }
 
   key(e, cx) {
-    const index = this.actions.findIndex(a => a.id === this.cursor);
+    const current = this.actions.find(a => a.id === this.cursor);
     if (e.key === "escape" && this.details) this.back();
     else if (e.key === "tab" && this.actions.length) {
+      const stops = this.actions.filter(a => !a.group || a.selected);
+      const index = stops.findIndex(a => a.id === this.cursor);
       const step = e.modifiers.shift ? -1 : 1;
       const start = index < 0 && step < 0 ? 0 : index;
-      this.cursor = this.actions[(start + step + this.actions.length) % this.actions.length].id;
-    } else if (["enter", "space"].includes(e.key) && index >= 0) this.actions[index].run();
-    else if (["left", "right"].includes(e.key) && this.details) {
-      const group = this.cursor?.startsWith("days-") ? "days-" : "agent-";
-      const tabs = this.actions.filter(a => a.id.startsWith(group));
-      if (!tabs.length) return;
-      const i = tabs.findIndex(a => a.id === group + (group === "days-" ? this.days : this.agent));
+      const target = stops[(start + step + stops.length) % stops.length];
+      this.cursor = target.id;
+      if (target.item != null) (this.details ? this.detailScroll : this.scroll).scroll_to_item(target.item);
+    } else if (["enter", "space"].includes(e.key) && current) current.run();
+    else if (["left", "right"].includes(e.key) && current?.group) {
+      const tabs = this.actions.filter(a => a.group === current.group);
+      const i = tabs.indexOf(current);
       const tab = tabs[(i + (e.key === "left" ? -1 : 1) + tabs.length) % tabs.length];
       tab.run();
       this.cursor = tab.id;
@@ -320,22 +323,28 @@ export default class Usage extends View {
 
   panel(t, data, summary, now) {
     this.actions = [];
+    this.bodyIndex = null;
     const zoom = Number(settings()?.zoom) || 1;
     const viewport = window.viewport_size();
     const width = Math.min(this.width < 200 ? 264 : 360, viewport.width / zoom - 16);
+    this.narrow = width < 300;
     const maxHeight = Math.max(100, viewport.height / zoom - 104);
     const box = v_flex().w(width).max_h(maxHeight).p(12).gap(8).rounded(10).shadow_lg()
       .border_1().border_color(t.border).bg(t.popover).text_color(t.foreground).text_size(13)
       .track_focus(this.handle).on_key_down((e, cx) => this.key(e, cx));
     if (!this.agents.length) return box.child(label(this.configError ? tr("Configuration error") : tr("Loading…"), t.muted));
-    const body = v_flex().id(this.details ? "usage-scroll-" + this.active : "limits-scroll")
-      .min_h(0).overflow_y_scrollbar().gap(8).pr(6);
+    const list = v_flex().id(this.details ? "usage-scroll-" + this.active : "limits-scroll")
+      .track_scroll(this.details ? this.detailScroll : this.scroll).min_h(0).overflow_y_scrollbar().gap(8).pr(6);
+    const body = { child: element => {
+      list.child(element);
+      this.bodyIndex++;
+    } };
     if (this.details) {
       this.usage(t, box, body, data[this.agent], now);
-      return box.child(body);
+      return box.child(list);
     }
     box.child(row().child(div().font_semibold().child(tr("Limits remaining"))).child(space()).child(label(zone(now), t.muted)));
-    body.track_scroll(this.scroll);
+    this.bodyIndex = 0;
     for (const agent of this.agents) {
       const pinned = this.primary === agent;
       const star = this.action(t, "pin-" + agent, pinned ? "★" : "☆", () => this.pin(agent), pinned)
@@ -363,7 +372,8 @@ export default class Usage extends View {
         body.child(block);
       }
     }
-    return box.child(body).child(this.action(t, "usage-link", row().child(tr("Token usage")).child(space()).child("›"), () => {
+    this.bodyIndex = null;
+    return box.child(list).child(this.action(t, "usage-link", row().child(tr("Token usage")).child(space()).child("›"), () => {
       this.details = true;
       this.cursor = "back";
       this.pending = null;
@@ -385,17 +395,34 @@ export default class Usage extends View {
   usage(t, box, body, source, now) {
     box.child(row().child(this.action(t, "back", "‹ " + tr("Limits"), () => this.back()))
       .child(space()).child(div().font_semibold().child(tr("Token usage"))));
-    if (this.agents.length > 1) {
-      const tabs = row();
+    const compact = this.narrow && this.agents.length > 2;
+    if (compact) {
+      box.child(this.action(t, "choose", names[this.agent] + (this.choosing ? " ▴" : " ▾"), () => {
+        this.choosing = !this.choosing;
+      }));
+    }
+    this.bodyIndex = 0;
+    if (this.agents.length > 1 && (!compact || this.choosing)) {
+      if (!compact) this.bodyIndex = null;
+      const tabs = compact ? v_flex().flex_none() : row();
       for (const agent of this.agents) {
         tabs.child(this.action(t, "agent-" + agent, names[agent], () => {
           this.agent = agent;
+          if (compact) {
+            this.choosing = false;
+            this.cursor = "choose";
+          }
+          this.detailScroll.scroll_to_item(0);
           this.pending = this.provider = null;
           this.source = false;
         }, this.agent === agent));
       }
-      box.child(tabs);
-    } else box.child(names[this.agent]);
+      if (compact) body.child(tabs);
+      else {
+        box.child(tabs);
+        this.bodyIndex = 0;
+      }
+    } else if (this.agents.length === 1) box.child(names[this.agent]);
     const local = this.agent === "opencode";
     const scope = local ? tr("This machine · all projects") : tr("Account · service dates");
     if (this.agent === "claude") body.child(label(unavailable(this.agent), t.muted));
@@ -411,9 +438,7 @@ export default class Usage extends View {
         if (source.from != null && source.to != null) body.child(label(stamp(source.from) + " – " + stamp(source.to) + " " + zone(source.to), t.muted));
         this.providers(t, body, source);
       } else {
-        for (const [date, count, stale, unconfirmed] of source.rows ?? []) {
-          body.child(this.metric(t, date, { value: count, stale, unconfirmed }));
-        }
+        for (const [date, reading] of source.rows ?? []) body.child(this.metric(t, date, reading));
       }
       if (!source.rows?.length && source.checked != null) body.child(tr("No records"));
       this.check(t, body, source, now);
@@ -427,6 +452,9 @@ export default class Usage extends View {
       return;
     }
     const interval = intervals[this.active];
+    if (local && source.rows?.some(([, values]) => Object.values(values).some(v => v.unconfirmed))) {
+      body.child(label(tr("OpenCode may report missing counts as zero."), t.muted));
+    }
     if (!local) body.child(label(tr("Up to seven dates. Missing days are skipped. Service time zone unknown."), t.muted));
     if (source.checked != null) body.child(label(tr("Checked {0}", stamp(source.checked) + " " + zone(source.checked)), t.muted));
     if (source.last != null) body.child(label(tr("Last step {0}", stamp(source.last)), t.muted));
@@ -435,7 +463,11 @@ export default class Usage extends View {
 
   metric(t, name, reading) {
     const value = reading?.unconfirmed ? tr("Zero unconfirmed") : reading?.value == null ? tr("No data") : amount(reading.value);
-    return row().child(label(name, t.muted)).child(space()).child(label(reading?.stale ? tr("Stale · {0}", value) : value, t.foreground));
+    const text = reading?.stale ? tr("Stale · {0}", value) : value;
+    if (this.narrow && name.length + text.length > 23) {
+      return v_flex().flex_none().gap(2).child(label(name, t.muted)).child(label(text, t.foreground));
+    }
+    return row().child(label(name, t.muted)).child(space()).child(label(text, t.foreground));
   }
 
   providers(t, body, source) {

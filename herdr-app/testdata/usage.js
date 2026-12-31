@@ -16,7 +16,7 @@ assert.equal(status({ checked: now - 120000 }, now, 1).fresh, false);
 assert.equal(status({ checked: now }, now, 1, now).fresh, false);
 assert.equal(status({ checked: now, error: true }, now, 1).fresh, false);
 assert.equal(summarize({}, now).next, undefined);
-assert.deepEqual(summarize({ codex: { error: true } }, now).warnings, ["Error"]);
+assert.deepEqual(summarize({ limits: { error: true } }, now).warnings, ["Error"]);
 const summary = summarize(data, now);
 assert.equal(summary.next.left, 18);
 assert.equal(summary.featured.left, 0);
@@ -26,7 +26,7 @@ assert.equal(summarize({ limits: { checked: now, rows: [
 ] } }, now).next.left, 18);
 assert.equal(summary.next.minutes, 10080);
 assert.deepEqual(summary.warnings, ["Exhausted windows"]);
-assert.ok(summarize({ ...data, codex: { error: true } }, now).warnings.includes("Partial"));
+assert.ok(summarize({ limits: { ...data.limits, partial: true } }, now).warnings.includes("Partial"));
 const [first, second] = data.limits.rows;
 first.reset = now;
 assert.equal(summarize(data, now).next.left, 0);
@@ -68,7 +68,7 @@ assert.equal(state.today.rows[0][1].cache_read.unconfirmed, true);
 assert.equal(state.today.rows[0][1].output.value, undefined);
 assert.equal(state.today.rows[0][1].input.value, 12);
 assert.equal(state.today.from, now - 1000);
-assert.deepEqual(state.codex.rows.map(([date, value]) => [date, value]), [["2026-12-31", 0], ["2026-12-29", 12]]);
+assert.deepEqual(state.codex.rows.map(([date, reading]) => [date, reading.value]), [["2026-12-31", 0], ["2026-12-29", 12]]);
 assert.equal(summarize(state, now).next.left, 12);
 assert.equal(summarize(state, now + 60000).next.left, 0);
 assert.equal(summarize(state, now + 600000).next, undefined);
@@ -80,7 +80,7 @@ finish(state, ["codex"], { account_since: report.account_since, usage: [{ error:
 assert.equal(summarize(state, now + 61000).next.left, 0);
 assert.equal(state.codex.checked, now);
 assert.equal(status(state.codex, now + 61000, 15).stale, true);
-assert.equal(state.codex.rows[0][1], 0);
+assert.equal(state.codex.rows[0][1].value, 0);
 finish(state, ["limits"], { limits: [{ error: "rate_limited", retry_at: iso(now + 900000) }] }, now + 62000);
 assert.equal(due("limits", state, now + 500000, true), false);
 assert.equal(summarize(state, now + 62000).next, undefined);
@@ -88,7 +88,7 @@ finish(state, ["limits"], { ...report, account_since: iso(now + 1000000) }, now 
 assert.equal(state.codex, undefined);
 assert.equal(state.today.rows[0][1].input.value, 12);
 finish(state, ["codex"], { usage: [{ error: "auth" }] }, now + 1000001);
-assert.equal(state.limits, undefined);
+assert.equal(state.limits.rows, undefined);
 assert.equal(state.codex.rows, undefined);
 
 for (const key of ["limits", "codex"]) {
@@ -158,7 +158,7 @@ const sidebar = new Usage();
 sidebar.agents = [];
 sidebar.actions = [];
 sidebar.configure(configured);
-sidebar.scroll = { scroll_to_item() {} };
+sidebar.detailScroll = sidebar.scroll = { scroll_to_item() {} };
 const cx = { notify() {}, stop_propagation() {}, spawn(fn) { pending.push(fn(cx)); } };
 async function tick(minutes, expected) {
   clock = now + minutes * 60000;
@@ -274,11 +274,12 @@ assert.deepEqual(sidebar.state, {});
 sidebar.configure(undefined);
 assert.equal(sidebar.configError, true);
 const duplicate = {};
-finish(duplicate, ["codex"], { usage: [{ ...tokensResult, metrics: [
+finish(duplicate, ["codex"], { ...report, usage: [{ ...tokensResult, metrics: [
   ...tokensResult.metrics, { period: { date: "2026-12-31" }, value: 123, stale: true },
 ] }] }, now);
 assert.equal(duplicate.codex.rows.length, 2);
-assert.deepEqual(duplicate.codex.rows[0].slice(0, 3), ["2026-12-31", 123, true]);
+assert.equal(duplicate.codex.rows[0][1].value, 123);
+assert.equal(duplicate.codex.rows[0][1].stale, true);
 
 const window = { viewport_size: () => ({ width: 280, height: 480 }) };
 function settings() { return { zoom: 1 }; }
@@ -315,12 +316,15 @@ activate("pin-codex");
 assert.ok(rendered.includes("Exhausted · 0%"));
 assert.ok(rendered.includes("Source not connected"));
 activate("usage-link");
+activate("choose");
 activate("agent-opencode");
 activate("source");
 assert.ok(rendered.includes("Zero unconfirmed"));
 assert.ok(rendered.includes("No data"));
 activate("days-7");
+assert.ok(rendered.includes("OpenCode may report missing counts as zero."));
 assert.equal(sidebar.active, "week");
+activate("choose");
 activate("agent-claude");
 assert.ok(!rendered.includes("Zero unconfirmed"));
 activate("back");
@@ -331,3 +335,33 @@ activate("usage-link");
 assert.equal(sidebar.agent, "claude");
 activate("source");
 assert.equal(sidebar.actions.some(a => a.id === "refresh"), false);
+
+for (const response of [undefined, { limits: [{ error: "timeout" }] }, { usage: [tokensResult] }]) {
+  const snapshot = {};
+  finish(snapshot, ["limits", "codex"], report, now);
+  finish(snapshot, ["codex"], response, now + 1000);
+  assert.equal(snapshot.limits?.rows, undefined);
+  assert.equal(snapshot.codex.rows, undefined);
+}
+for (const metric of [null, {}, { period: { date: 42 } }]) {
+  const snapshot = { codex: { loading: true } };
+  finish(snapshot, ["codex"], { ...report, usage: [{ checked_at: iso(now), metrics: [metric] }] }, now);
+  assert.equal(snapshot.codex.error, "invalid_data");
+  assert.equal(due("codex", snapshot, now, true), true);
+}
+const unknownWindow = {};
+finish(unknownWindow, ["limits"], { ...report, limits: [{ checked_at: iso(now), metrics: [{ value: 42 }] }] }, now);
+assert.equal(unknownWindow.limits.rows[0].minutes, undefined);
+
+sidebar.width = 268;
+window.viewport_size = () => ({ width: 900, height: 600 });
+sidebar.render();
+sidebar.cursor = "source";
+sidebar.key({ key: "left" }, cx);
+assert.equal(sidebar.agent, "claude");
+sidebar.cursor = "back";
+sidebar.key({ key: "tab", modifiers: {} }, cx);
+assert.equal(sidebar.cursor, "agent-claude");
+sidebar.key({ key: "right" }, cx);
+assert.equal(sidebar.agent, "codex");
+assert.equal(sidebar.primary, "claude");
