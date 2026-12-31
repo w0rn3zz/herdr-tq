@@ -349,6 +349,7 @@ export default class Board extends View {
     this.demo = p.demo === true;
     this.dataDir = `${home()}/.local/share/${this.demo ? "tq-demo" : "tq"}`;
     this.bin = null; // see binPath
+    this.manageProject = p.manageProject;
     this.view = p.view ?? "tasks";
     this.fullCols = false;
     this.rowH = new Map();
@@ -514,6 +515,14 @@ export default class Board extends View {
       const was = lang;
       lang = this.board.language === "ru" ? "ru" : "en";
       if (lang !== was) this.makeInputs();
+      if (this.manageProject) {
+        const project = this.projects().find(p => p.key === this.manageProject && !p.archived);
+        this.manageProject = null;
+        if (project) {
+          this.openPicker(cx, "filter");
+          this.editProject(cx, project);
+        }
+      }
       this.syncAnswers();
       if (board.data_dir && board.data_dir !== this.dataDir) {
         this.dataDir = board.data_dir; // TQ_HOME may have moved the data; follow what tq reports

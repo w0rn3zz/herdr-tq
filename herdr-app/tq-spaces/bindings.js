@@ -53,6 +53,11 @@ export class TaskBindings {
     return open.every(s => this.checkedSpaces.has(s.id));
   }
 
+  async tq(args, timeout) {
+    const saved = await readTextFile(`${home()}/.config/tq/bin`).catch(() => null);
+    return exec(saved?.trim() || `${home()}/.local/bin/tq`, args, { timeout });
+  }
+
   refresh(cx) {
     if (this.loading) return;
     // A Space that appears during the request needs its own snapshot before Git can reorder it.
@@ -65,15 +70,13 @@ export class TaskBindings {
         // Read before the snapshot so a concurrent write triggers another load.
         const marker = await readTextFile(`${this.dataDir}/changed`).catch(() => null);
         if (!hasNewSpaces && marker === this.marker && Date.now() < this.nextLoad) return;
-        const saved = await readTextFile(`${home()}/.config/tq/bin`).catch(() => null);
-        const bin = saved?.trim() || `${home()}/.local/bin/tq`;
-        const result = await exec(bin, ["board", "--all"], { timeout: 15000 });
+        const result = await this.tq(["board", "--all"], 15000);
         if (result.code !== 0) return;
         const board = JSON.parse(result.stdout);
         const allProjects = board.projects ?? [];
         const { bySpace, launching } = indexSpaces(board.tasks, allProjects, board.orchestrator_title);
         const projects = allProjects.filter(p => !p.archived);
-        const signature = JSON.stringify([[...bySpace], launching, projects, board.project_titles, board.planner_title]);
+        const signature = JSON.stringify([[...bySpace], launching, projects, board.project_titles, board.planner_title, board.orchestrator_title]);
         this.marker = board.data_dir === this.dataDir ? marker : undefined;
         this.dataDir = board.data_dir || this.dataDir;
         this.nextLoad = launching ? 0 : Date.now() + 60000;
@@ -83,6 +86,7 @@ export class TaskBindings {
         this.bySpace = bySpace;
         this.launching = launching;
         this.projects = projects;
+        this.orchestratorTitle = board.orchestrator_title ?? "Orchestrator";
         this.plannerTitle = board.planner_title ?? "Planner";
         this.titles = board.project_titles ?? {};
         cx.notify();

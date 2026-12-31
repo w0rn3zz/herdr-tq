@@ -44,6 +44,12 @@ Herdr ID to project orchestrators, planners and subtasks. Ordinary Spaces appear
 Hiding an active Space leaves it focused and its agents running. The selection lives in
 `~/.config/tq/project-filter.json`, initially seeded from `board-ui.json`. Label filters stay on the board.
 
+All projects shows each active project below the shared TQ Space, even when empty.
+Click a project name to fold its group or **…** to manage it. Herdr remembers project folds
+per machine. Click **Orchestrator** to start a session or return to its terminal. A filled
+dot marks an open Space. Selecting one project pins its orchestrator above the scrolling
+task list. Changing the filter alone leaves sessions untouched.
+
 Within each machine, the filtered list groups open Spaces by task. Click the task key and
 title to fold or expand the group without changing focus. A folded header shows the number
 of open Spaces and is highlighted when it contains the active Space. Groups start expanded.

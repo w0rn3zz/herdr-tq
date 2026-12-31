@@ -2,7 +2,7 @@
 import { TaskBindings } from "./bindings.js";
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { spaces, machines, panes, run, openOverlay, exec, hc, shared, setShared, watchFolder, window, checking, layoutOptions } from "herdr";
+import { notify, spaces, machines, panes, run, openOverlay, exec, hc, shared, setShared, watchFolder, window, checking, layoutOptions } from "herdr";
 
 function spaceLocations(sp, ps) {
   const spaceByTab = new Map();
@@ -123,6 +123,8 @@ export class SpaceList {
     } catch { this.reconnecting = {}; }
     try { this.folded = new Set(JSON.parse(localStorage.getItem("machines.folded") ?? "[]")); } catch { this.folded = new Set(); }
     try { this.foldedTasks = new Set(JSON.parse(localStorage.getItem("tasks.folded") ?? "[]")); } catch { this.foldedTasks = new Set(); }
+    try { this.foldedProjects = new Set(JSON.parse(localStorage.getItem("projects.folded") ?? "[]")); } catch { this.foldedProjects = new Set(); }
+    this.opening = new Set();
     this.bindings = new TaskBindings();
     if (checking()) return;
     this.bindings.refresh(cx);
@@ -417,6 +419,92 @@ export class SpaceList {
     return out.filter(r => this.shown.has(r.w.id));
   }
 
+  openSession(key, cx) {
+    if (this.opening.has(key)) return;
+    this.opening.add(key);
+    cx.notify();
+    cx.spawn(async cx => {
+      try {
+        const result = await this.bindings.tq(["project", "session", key, "--json"], 120000);
+        let body;
+        try { body = JSON.parse(result.stdout); } catch { /* CLI diagnostics can be plain text. */ }
+        if (result.code !== 0 || !body?.terminal)
+          throw new Error(body?.error?.message || result.stderr || result.stdout || this.bindings.orchestratorTitle);
+        run("pane.focus", { terminal: body.terminal });
+        this.bindings.nextLoad = 0;
+        this.bindings.refresh(cx);
+      } catch (error) {
+        notify({ title: "tq", body: String(error.message), level: "error" });
+      } finally {
+        this.opening.delete(key);
+        cx.notify();
+      }
+    });
+  }
+
+  orchestrator(project, space, t, narrow, id = project.key) {
+    const title = this.bindings.orchestratorTitle ?? "Orchestrator";
+    const busy = this.opening.has(project.key);
+    return h_flex().id("orchestrator-" + id).h(28).flex_none().items_center()
+      .px(narrow ? 2 : 8).gap(5).rounded(6).cursor_pointer().text_size(13)
+      .tooltip(project.name + " · " + title).text_color(space?.active ? t.foreground : t.muted)
+      .when(space?.active, el => el.bg(t.selected).font_bold())
+      .when(!space?.active, el => el.hover(s => s.bg(t.hover)))
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => this.openSession(project.key, cx))
+      .when(Boolean(space), el => el.on_mouse_down("right", () => this.menu(space)))
+      .when(narrow, el => el.justify_center())
+      .child(div().size(8).flex_none().rounded(4).border_1().border_color(space ? t.ansi2 : t.dim)
+        .when(Boolean(space), el => el.bg(t.ansi2)))
+      .child(div().min_w(0).truncate().child(busy ? "…" : narrow ? [...title][0] : title));
+  }
+
+  projectHeader(group, t, narrow) {
+    const { project, id, folded, active, count } = group;
+    const label = h_flex().id("project-" + id).flex_1().min_w(0).h(28).items_center()
+      .px(narrow ? 2 : 6).gap(4).rounded(6).cursor_pointer().text_size(12).font_bold()
+      .text_color(t.foreground).tooltip(project.name + " · " + count)
+      .when(active, el => el.bg(t.selected)).hover(s => s.bg(t.hover))
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => {
+        folded ? this.foldedProjects.delete(id) : this.foldedProjects.add(id);
+        this.save("projects.folded", [...this.foldedProjects]);
+        cx.notify();
+      })
+      .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(narrow ? 9 : 12).flex_none())
+      .child(div().size(9).flex_none().rounded(3).bg(project.color || t.accent))
+      .when(!narrow, el => el.child(div().flex_1().min_w(0).truncate().child(project.name))
+        .child(div().text_color(t.dim).child(String(count))));
+    return (narrow ? v_flex() : h_flex()).flex_none().mt(4).items_center()
+      .child(label.when(narrow, el => el.flex_none().w(RAIL_CELL)))
+      .child(h_flex().id("manage-" + id).size(24).items_center().justify_center()
+        .rounded(5).cursor_pointer().text_color(t.muted).hover(s => s.bg(t.hover))
+        .tooltip(project.name).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .on_click(() => openOverlay({ mod: "tq-board", kind: "dialog", width: 0.98, height: 0.96,
+          props: { manageProject: project.key } })).child("…"));
+  }
+
+  projectRows(rows, machine) {
+    if (this.bindings.currentProject()) return this.taskRows(rows);
+    const groups = new Map(this.bindings.projects.map(p => [p.key, []]));
+    const other = [];
+    for (const row of rows) (groups.get(row.binding?.project) ?? other).push(row);
+    const result = [];
+    for (const project of this.bindings.projects) {
+      const members = groups.get(project.key);
+      if (machine && !members.length) continue;
+      const id = JSON.stringify([machine, project.key]);
+      const folded = this.foldedProjects.has(id);
+      result.push({ project, id, folded, count: members.length, active: folded && members.some(r => r.w.active) });
+      if (folded) continue;
+      const session = members.find(r => r.binding.role === "orchestrator");
+      result.push({ orchestrator: project, id, w: session?.w }, ...this.taskRows(members.filter(r => r !== session)));
+    }
+    const remaining = this.taskRows(other);
+    if (result.length && remaining.length) remaining[0].afterProjects = true;
+    return result.concat(remaining);
+  }
+
   taskRows(rows) {
     const groups = new Map();
     const sessions = [];
@@ -500,13 +588,19 @@ export class SpaceList {
   grouped(t, collapsed, sp, ms, colors) {
     const key = this.bindings.currentProject();
     const ordered = this.ordered(sp, ms);
-    const rows = key ? ordered.filter(r => (r.binding?.project || "*") === key) : ordered;
+    const rows = key ? ordered.filter(r => (r.binding?.project || "*") === key && r.binding?.role !== "orchestrator") : ordered;
     const fromIndex = this.pressed === null ? -1 : sp.findIndex(s => s.id === this.pressed);
-    const draw = (r, index, items) => {
+    const renderRow = (r, index, items) => {
+      if (r.project) return this.projectHeader(r, t, collapsed);
+      if (r.orchestrator) return this.orchestrator(r.orchestrator, r.w, t, collapsed, r.id);
       if (r.members) return this.taskHeader(r, t, collapsed);
       if (r.binding) return this.boundSpace(r, t, collapsed, !items[index + 1]?.binding);
       const fill = markFill(t, colors[r.w.id]);
       return collapsed ? this.compact(r, t, fill) : this.row(r, t, fill, fromIndex, sp);
+    };
+    const draw = (r, index, items) => {
+      const row = renderRow(r, index, items);
+      return r.afterProjects ? row.mt(10) : row;
     };
     // Where the active space's row lands among the children this returns: the list scrolls by its direct
     // children, and machine headers, login notes and loading rows count too.
@@ -520,8 +614,8 @@ export class SpaceList {
     };
     const loadingRow = m => h_flex().id(`machine-loading-${m ?? "local"}`).h(28).flex_none().px(collapsed ? 0 : 8).items_center().when(collapsed, el => el.justify_center()).text_size(12).text_color(t.dim).child(collapsed ? "…" : "Loading…");
     if (!remote.length) {
-      if (loading(null) && !rows.length) return [loadingRow(null)];
-      const items = this.taskRows(rows);
+      const items = this.projectRows(rows, null);
+      if (loading(null) && !items.length) return [loadingRow(null)];
       this.activeAt = items.findIndex(r => r.active || r.w?.active);
       return items.map(draw);
     }
@@ -580,8 +674,8 @@ export class SpaceList {
             .text_size(11).text_color(t.foreground).bg(t.raised).cursor_pointer().hover(s => s.bg(t.hover))
             .on_click((_e, cx) => { cx.stop_propagation(); cx.write_to_clipboard(login); this.copiedLogin = login; cx.notify(); })
             .child(this.copiedLogin === login ? "Copied" : "Copy")))] : [];
-      const visible = folded ? [] : this.taskRows(mine);
-      const items = [cell(head), ...guidance, ...(folded ? [] : mine.length ? visible.map(draw) : [loading(m) ? loadingRow(m) : cell(empty)])];
+      const visible = folded ? [] : this.projectRows(mine, m);
+      const items = [cell(head), ...guidance, ...(folded ? [] : visible.length ? visible.map(draw) : [loading(m) ? loadingRow(m) : cell(empty)])];
       const first = visible.findIndex(r => r.active || r.w?.active);
       if (first >= 0) this.activeAt = before + 1 + guidance.length + first;
       before += items.length;

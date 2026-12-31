@@ -19,7 +19,7 @@ const tasks = [
   { key: "B", title: "Second", subtasks: [{ suffix: "build", space: "other" }] },
 ];
 
-let rows;
+let rows, root;
 function div() {
   const values = { text: [], nodes: [] };
   const el = new Proxy(values, {
@@ -68,20 +68,20 @@ const paper = {
 };
 function draw(project = "", narrow = false, theme = graphite) {
   view.spaces.bindings.project = project;
-  view.spaceList(theme, narrow, false, narrow ? 40 : 260);
+  root = view.spaceList(theme, narrow, false, narrow ? 40 : 260);
   return rows.map(r => r.text.join(""));
 }
 const click = i => rows[i].props.on_click({}, cx);
-assert.deepEqual(draw(), ["A· First", "Planner", "code", "tests", "B· Second", "build", "Same"]);
+assert.deepEqual(draw(), ["One3…", "Orchestrator", "A· First", "Planner", "code", "tests", "B· Second", "build", "Same"]);
 const color = header => header.nodes.find(node => node.props.text_color).props.text_color;
-const firstColor = color(rows[0]);
-assert.notEqual(firstColor, color(rows[4]));
-assert.equal(rows[2].props.text_color, graphite.muted);
-assert.equal(rows[3].props.text_color, graphite.foreground);
-assert.equal(scrolls.at(-1), 3);
-click(5);
+const firstColor = color(rows[2]);
+assert.notEqual(firstColor, color(rows[6]));
+assert.equal(rows[4].props.text_color, graphite.muted);
+assert.equal(rows[5].props.text_color, graphite.foreground);
+assert.equal(scrolls.at(-1), 5);
+click(7);
 assert.deepEqual(commands.splice(0), [["space.select", { id: "other" }]]);
-click(0);
+click(2);
 assert.deepEqual(draw("one"), ["A· First3"]);
 assert.equal(rows[0].props.bg, graphite.selected);
 assert.equal(scrolls.at(-1), 0);
@@ -102,6 +102,7 @@ assert.deepEqual(commands.splice(0), [["space.select", { id: "test" }]]);
 
 function checkSelection(theme, active) {
   for (const [i, row] of rows.slice(0, -1).entries()) {
+    if (i === 0) continue;
     assert.equal(row.props.bg, i === active ? theme.selected : undefined);
     assert.equal("font_bold" in row.props, i === active);
     if (i === active) assert.equal(row.props.hover, undefined);
@@ -114,8 +115,8 @@ for (const theme of [graphite, paper]) {
   for (const narrow of [false, true]) {
     const render = () => draw("", narrow, theme);
     const labels = render();
-    checkSelection(theme, 3);
-    for (const i of [1, 2, 3, 5]) {
+    checkSelection(theme, 5);
+    for (const i of [3, 4, 5, 7]) {
       const row = rows[i];
       assert.equal(row.nodes.at(-1).text[0], labels[i]);
       if (narrow) {
@@ -127,12 +128,12 @@ for (const theme of [graphite, paper]) {
         assert.equal(line.props.w, 1);
         assert.equal(line.props.bg, theme.border);
         assert.ok(line.props.left < row.props.pl);
-        assert.equal(line.props.h, i === 3 || i === 5 ? row.props.h / 2 : row.props.h);
-        assert.equal(icon.props.svg, i === 1 ? "mods/tq-spaces/list.svg" : "mods/workspace-chrome/git-branch.svg");
+        assert.equal(line.props.h, i === 5 || i === 7 ? row.props.h / 2 : row.props.h);
+        assert.equal(icon.props.svg, i === 3 ? "mods/tq-spaces/list.svg" : "mods/workspace-chrome/git-branch.svg");
       }
     }
 
-    for (const [index, id] of [[5, "other"], [1, "planner"], [3, "test"]]) {
+    for (const [index, id] of [[7, "other"], [3, "planner"], [5, "test"]]) {
       const [button, handler] = rows[index].mouseDown;
       assert.equal(button, "right");
       handler();
@@ -143,9 +144,9 @@ for (const theme of [graphite, paper]) {
       render();
       checkSelection(theme, index);
 
-      const header = index === 5 ? 4 : 0;
+      const header = index === 7 ? 6 : 2;
       click(header);
-      assert.equal(render().length, labels.length - (header === 4 ? 1 : 3));
+      assert.equal(render().length, labels.length - (header === 6 ? 1 : 3));
       checkSelection(theme, header);
       click(header);
       assert.deepEqual(render(), labels);
@@ -290,34 +291,86 @@ async function refreshSessions() {
   await pending;
 }
 await refreshSessions();
-assert.deepEqual(draw(), ["A· First", "Planner", "code", "Same"]);
+const pinned = () => root.nodes.find(n => n.props.id?.startsWith("orchestrator-"));
+assert.deepEqual(draw(), ["One2…", "Coordinator", "A· First", "Planner", "code", "Two0…", "Coordinator", "Same"]);
+assert.equal(pinned(), undefined);
+rows[5].nodes[1].props.on_click();
+assert.deepEqual(menus.splice(0), [{ manageProject: "two" }]);
+rows[0].nodes[0].props.on_click({}, cx);
+view = start();
+await refreshSessions();
+assert.deepEqual(draw(), ["One2…", "Two0…", "Coordinator", "Same"]);
+assert.deepEqual(draw("one"), ["A· First", "Planner", "code"]);
+assert.deepEqual(pinned().text, ["Coordinator"]);
+draw();
+rows[0].nodes[0].props.on_click({}, cx);
 for (const project of projects) {
   project.session_space = "session-" + project.key;
   open.push({ id: project.session_space, name: "Same", active: project.key === "two" });
 }
 await refreshSessions();
-const first = "One · Coordinator", second = "Two · Coordinator";
-assert.deepEqual(draw(), [first, second, "A· First", "Planner", "code", "Same"]);
-assert.equal(view.spaces.activeAt, 1);
-assert.deepEqual(draw("one"), [first, "A· First", "Planner", "code"]);
+assert.deepEqual(draw(), ["One3…", "Coordinator", "A· First", "Planner", "code", "Two1…", "Coordinator", "Same"]);
+assert.equal(view.spaces.activeAt, 6);
+assert.equal(rows[6].nodes[0].props.bg, graphite.ansi2);
+rows[5].nodes[0].props.on_click({}, cx);
+draw();
+assert.equal(view.spaces.activeAt, 5);
+assert.equal(rows[5].nodes[0].props.bg, graphite.selected);
+rows[5].nodes[0].props.on_click({}, cx);
 assert.deepEqual(draw("*"), ["Same"]);
+assert.equal(pinned(), undefined);
 assert.deepEqual([...view.spaces.bindings.counts(open)], [["", 5], ["one", 3], ["*", 1], ["two", 1]]);
+const launches = [];
+let terminal = "t2";
+const bindings = view.spaces.bindings;
+const tq = bindings.tq.bind(bindings);
+bindings.tq = async (args, timeout) => {
+  if (args[0] === "board") return tq(args, timeout);
+  launches.push(args);
+  return { code: 0, stdout: JSON.stringify({ terminal }) };
+};
+async function launch(row) {
+  row.props.on_click({}, refreshCx);
+  row.props.on_click({}, refreshCx);
+  await pending;
+  await pending;
+  assert.deepEqual(launches.splice(0), [["project", "session", "two", "--json"]]);
+  assert.deepEqual(commands.splice(0), [["pane.focus", { terminal }]]);
+}
+draw();
+await launch(rows[6]);
 for (const narrow of [false, true]) {
-  assert.deepEqual(draw("two", narrow), [second]);
-  assert.equal(rows[0].props.tooltip, second);
-  click(0);
-  assert.deepEqual(commands.splice(0), [["space.select", { id: "session-two" }]]);
-  await refreshSessions();
+  assert.deepEqual(draw("two", narrow), []);
+  assert.equal(pinned().props.tooltip, "Two · Coordinator");
+  assert.equal(pinned().props.bg, graphite.selected);
+  await launch(pinned());
 }
 projects[1].archived = true;
 await refreshSessions();
-assert.deepEqual(view.spaces.bindings.projects.map(p => p.key), ["one"]);
-assert.deepEqual(draw(), [first, second, "A· First", "Planner", "code", "Same"]);
+assert.deepEqual(bindings.projects.map(p => p.key), ["one"]);
+assert.deepEqual(draw(), ["One3…", "Coordinator", "A· First", "Planner", "code", "Two · Coordinator", "Same"]);
 assert.deepEqual(draw("*"), ["Same"]);
-assert.equal(view.spaces.bindings.counts(open).get("*"), 1);
+assert.equal(bindings.counts(open).get("*"), 1);
 projects[1].archived = false;
 await refreshSessions();
-assert.deepEqual(draw("two"), [second]);
 open.pop();
 assert.deepEqual(draw("two"), []);
-assert.equal(view.spaces.bindings.counts(open).has("two"), false);
+assert.equal(pinned().nodes[0].props.bg, undefined);
+assert.equal(bindings.counts(open).has("two"), false);
+assert.deepEqual(launches, []);
+terminal = "t3";
+await launch(pinned());
+
+for (let i = 0; i < 100; i++) {
+  const id = "long-" + i;
+  open.push({ id, name: id, active: i === 99 });
+  tasks.push({ key: id, project: "one", session_space: id });
+}
+view = start();
+await refreshSessions();
+assert.equal(draw("one").length, 203);
+assert.equal(scrolls.at(-1), 202);
+assert.ok("flex_none" in pinned().props);
+assert.equal(root.nodes.at(-1).props.id, "sheet-spaces");
+assert.ok("overflow_y_scrollbar" in root.nodes.at(-1).props);
+assert.equal(root.nodes.at(-2), pinned());
