@@ -67,3 +67,39 @@ func runUsage(ctx context.Context, args []string, out, stderr io.Writer, now fun
 	}
 	return 0
 }
+
+func boardUsage(ctx context.Context, source string, out io.Writer) int {
+	var readings []usage.Reading
+	var account codex.AccountState
+	switch source {
+	case "owner", "limits", "codex", "both":
+		q := codex.Queries{
+			Limits: source == "limits" || source == "both",
+			Tokens: source == "codex" || source == "both",
+		}
+		limits, tokens, owner := codex.ReadForBoard(ctx, q)
+		account = owner
+		if q.Limits {
+			readings = append(readings, limits)
+		}
+		if q.Tokens {
+			readings = append(readings, tokens)
+		}
+	case "today", "week":
+		days := 0
+		if source == "week" {
+			days = 7
+		}
+		readings = append(readings, usage.ReadOpenCode(ctx, days))
+	default:
+		return 2
+	}
+	response := struct {
+		usage.Report
+		codex.AccountState
+	}{usage.NewReport(time.Now(), readings...), account}
+	if json.NewEncoder(out).Encode(response) != nil {
+		return 1
+	}
+	return 0
+}

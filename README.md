@@ -252,9 +252,15 @@ Later runs update the mods and keep your current selection. Setup adds a usage b
 `sidebar-footer` in a tq sidebar with `tq-spaces`, including on upgrade. It skips layouts
 without that footer or with an existing usage block.
 
-The usage button previews **demo data** in the language selected at installation. Hover for
-the next reset and warnings, or click for subscription windows, Codex account dates and local
-OpenCode providers. Today and 7 days change only OpenCode. Refresh reloads the sample data.
+The usage button checks Codex subscription limits every five minutes, even with the popup
+closed. Hover for the next reset and warnings. Open it for the seven latest available Codex
+account dates (every 15 minutes) and local OpenCode providers (every minute). Today and
+7 days cover all projects on this machine. Refresh retries the visible sources, subject to
+rate limits. Failed readings stay visible as stale. A reset triggers a new check.
+
+The mod uses the local Codex and OpenCode CLIs. It sends no model prompts. The CLI keeps
+an account digest in the user cache to invalidate Codex readings on account changes.
+Herdr shares only display data and refresh state between the sidebar and popup.
 
 Run `tq usage --json` for live readings. Select individual requests with `--only` and use
 `--days 7` for a week of OpenCode usage. See the [usage JSON contract](docs/usage.md).

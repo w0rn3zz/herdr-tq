@@ -30,7 +30,7 @@ func TestModSyntax(t *testing.T) {
 	if err != nil {
 		t.Skip("no node: cannot check the mod syntax")
 	}
-	for _, name := range []string{"tq-usage/main.js", "tq-usage/ru.js", "tq-usage/demo.js", "tq-board/project-filter.js", "tq-board/main.js", "tq-spaces/main.js", "tq-spaces/spaces.js", "tq-spaces/bindings.js"} {
+	for _, name := range []string{"tq-usage/main.js", "tq-usage/ru.js", "tq-usage/metrics.js", "tq-board/project-filter.js", "tq-board/main.js", "tq-spaces/main.js", "tq-spaces/spaces.js", "tq-spaces/bindings.js"} {
 		src, err := Mod.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)
@@ -293,7 +293,7 @@ func TestUsage(t *testing.T) {
 	imports := regexp.MustCompile(`(?m)^import .*;`)
 	var script strings.Builder
 	script.WriteString("class View {}\n")
-	for _, name := range []string{"ru.js", "demo.js", "main.js"} {
+	for _, name := range []string{"ru.js", "metrics.js", "main.js"} {
 		src, err := Mod.ReadFile("tq-usage/" + name)
 		if err != nil {
 			t.Fatal(err)

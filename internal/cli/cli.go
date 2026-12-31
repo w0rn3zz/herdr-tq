@@ -92,6 +92,9 @@ func splitSub(ref string) (string, string, error) {
 var startEditor = editor.Start
 
 func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	if len(args) == 2 && args[0] == "board-usage" {
+		return boardUsage(ctx, args[1], stdout)
+	}
 	// help, init and setup run without a config, but should follow its language when there is one.
 	if paths, err := config.DefaultPaths(); err == nil {
 		if cfg, err := config.Load(paths.Config); err == nil {
