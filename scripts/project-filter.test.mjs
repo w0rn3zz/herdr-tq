@@ -87,12 +87,15 @@ function fixture() {
     const side = start("spaces", ["project-filter", "bindings", "spaces", "main"], "TQSpaces");
     const board = start("board", ["project-filter", "main"], "Board");
     const list = side.spaces;
-    list.taskHeader = group => group.key;
-    list.boundSpace = list.compact = list.row = r => r.w.id;
+    const row = label => ({ label, mt() { return this; } });
+    list.projectHeader = group => row("project:" + group.project.key);
+    list.orchestrator = project => row("orchestrator:" + project.key);
+    list.taskHeader = group => row(group.key);
+    list.boundSpace = list.compact = list.row = r => row(r.w.id);
     return {
       board, side, bindings: list.bindings,
       pick(key) { board.picker = { mode: "filter" }; board.pickProject(board.cx, key); },
-      rows(narrow = false) { return [...list.grouped({}, narrow, live, [], {})]; },
+      rows(narrow = false) { return Array.from(list.grouped({}, narrow, live, [], {}), r => r.label); },
     };
   }
   function demo() {
@@ -127,8 +130,12 @@ test("both mods migrate once, filter by Herdr ID, preserve board settings and re
   assert.equal(side.spaces.activeAt, -1);
   pick("");
   await flush();
-  assert.deepEqual(rows(), ["ordinary", "A", "planner", "dev", "B", "loose", "C", "other"]);
-  assert.equal(side.spaces.activeAt, 3);
+  assert.deepEqual(rows(), [
+    "project:one", "orchestrator:one", "A", "planner", "dev",
+    "project:two", "orchestrator:two", "C", "other",
+    "ordinary", "B", "loose",
+  ]);
+  assert.equal(side.spaces.activeAt, 4);
   assert.equal(bindings.counts(live), counts);
   pick("two");
   await flush();
