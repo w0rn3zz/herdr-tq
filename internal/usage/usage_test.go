@@ -123,3 +123,58 @@ func TestUnsafeData(t *testing.T) {
 		]}
 	]}`)
 }
+
+func TestInvalidTimeIsolation(t *testing.T) {
+	bad := time.Unix(1798717200000, 0)
+	account := Reading{Request: CodexUsage, CheckedAt: checked, Metrics: []Metric{
+		{Period: Period{Date: "2026-12-30"}, Value: new(int64(12500))},
+	}}
+	for name, corrupt := range map[string]func(*Reading){
+		"reset":   func(r *Reading) { r.Metrics[0].ResetAt = bad },
+		"from":    func(r *Reading) { r.Metrics[0].Period.From = checked.AddDate(-3000, 0, 0) },
+		"to":      func(r *Reading) { r.Metrics[0].Period.To = checked.In(time.FixedZone("", 24*3600)) },
+		"checked": func(r *Reading) { r.CheckedAt = bad },
+		"event":   func(r *Reading) { r.EventAt = bad },
+	} {
+		t.Run(name, func(t *testing.T) {
+			limits := Reading{Request: CodexLimits, CheckedAt: checked, Metrics: []Metric{
+				{Value: new(int64(18))}, {Value: new(int64(42))},
+			}}
+			corrupt(&limits)
+			data, err := json.Marshal(NewReport(checked, limits, account))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got Report
+			if err := json.Unmarshal(data, &got); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got.Usage, NewReport(checked, account).Usage) {
+				t.Fatalf("account usage changed: %s", data)
+			}
+			wantRows := 1
+			if name == "checked" || name == "event" {
+				wantRows = 2
+			}
+			result := got.Limits[0]
+			if !result.Partial || result.Error != ErrInvalid || len(result.Metrics) != wantRows {
+				t.Fatalf("expected partial limits: %s", data)
+			}
+			last := result.Metrics[len(result.Metrics)-1]
+			if last.Value == nil || *last.Value != 42 || last.Stale != (name == "checked") {
+				t.Fatalf("unexpected sibling window: %s", data)
+			}
+		})
+	}
+}
+
+func TestJSONTimeBounds(t *testing.T) {
+	from := time.Date(0, 1, 1, 0, 0, 0, 0, time.UTC)
+	to := time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC).Add(-time.Nanosecond)
+	period := Period{From: from, To: to}
+	r := Reading{Request: OpenCodeUsage, CheckedAt: checked, Metrics: []Metric{{Period: period}}}
+	got := NewReport(checked, r).Usage[0]
+	if got.Partial || got.Error != "" || len(got.Metrics) != 1 || got.Metrics[0].Period != period {
+		t.Fatalf("valid range rejected: %+v", got)
+	}
+}

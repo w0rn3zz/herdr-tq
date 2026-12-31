@@ -124,8 +124,17 @@ func NewReport(now time.Time, readings ...Reading) Report {
 			continue
 		}
 
-		stale := r.Error != "" || r.CheckedAt.IsZero() || !now.Before(r.CheckedAt.Add(2*r.Request.Interval()))
+		if !result.acceptTime(r.CheckedAt) {
+			result.CheckedAt = time.Time{}
+		}
+		if !result.acceptTime(r.EventAt) {
+			result.EventAt = time.Time{}
+		}
+		stale := r.Error != "" || result.CheckedAt.IsZero() || !now.Before(result.CheckedAt.Add(2*r.Request.Interval()))
 		for _, m := range r.Metrics {
+			if !result.acceptTime(m.ResetAt) || !result.acceptTime(m.Period.From) || !result.acceptTime(m.Period.To) {
+				continue
+			}
 			if !m.valid() {
 				result.Partial = true
 				continue
@@ -145,6 +154,20 @@ func NewReport(now time.Time, readings ...Reading) Report {
 		}
 	}
 	return report
+}
+
+func (r *Result) acceptTime(t time.Time) bool {
+	if t.IsZero() {
+		return true
+	}
+	if _, err := t.MarshalJSON(); err != nil {
+		r.Partial = true
+		if r.Error == "" {
+			r.Error = ErrInvalid
+		}
+		return false
+	}
+	return true
 }
 
 // Custom IDs can contain credentials. Keep unknown names distinct within a report only.
