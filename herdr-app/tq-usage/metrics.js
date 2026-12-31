@@ -9,11 +9,14 @@ function reading(key, result) {
   if (key === "limits") {
     data.rows = metrics.map(m => {
       const name = !m.group || m.group === "codex" ? "Codex" : "Codex / " + m.group;
-      return { name, group: name === "Codex" ? "ChatGPT / Codex" : name,
-        minutes: m.period.window_minutes, left: m.value, reset: timestamp(m.reset_at), stale: m.stale };
+      return { name, group: name === "Codex" ? null : m.group,
+        minutes: m.period.window_minutes, left: m.unconfirmed_zero ? null : m.value, unconfirmed: m.unconfirmed_zero,
+        reset: timestamp(m.reset_at), stale: m.stale };
     });
   } else if (key === "codex") {
-    data.rows = metrics.map(m => [m.period.date, m.value]).sort(([a], [b]) => b.localeCompare(a)).slice(0, 7);
+    const dates = new Map(metrics.map(m => [m.period.date, m]));
+    data.rows = [...dates].sort(([a], [b]) => b.localeCompare(a)).slice(0, 7)
+      .map(([date, m]) => [date, m.value, m.stale, m.unconfirmed_zero]);
   } else {
     data.from = timestamp(result.period?.from);
     data.to = timestamp(result.period?.to);
@@ -21,11 +24,9 @@ function reading(key, result) {
     const providers = new Map();
     for (const m of metrics) {
       if (!providers.has(m.provider)) providers.set(m.provider, {});
-      providers.get(m.provider)[m.category] = m.unconfirmed_zero ? null : m.value;
+      providers.get(m.provider)[m.category] = { value: m.value, unconfirmed: m.unconfirmed_zero, stale: m.stale };
     }
-    data.unconfirmed = metrics.some(m => m.unconfirmed_zero);
-    data.missing = metrics.some(m => !m.unconfirmed_zero && m.value == null);
-    data.rows = Array.from(providers, ([name, v]) => [name, v.input, v.output, v.reasoning, v.cache_read, v.cache_write]);
+    data.rows = [...providers];
   }
   return data;
 }
@@ -35,6 +36,7 @@ export function due(key, state, now, force) {
   const source = state[key];
   if (!source) return true;
   if (source.loading) return false;
+  if ((key === "today" || key === "week") && new Date(source.attempt).toDateString() !== new Date(now).toDateString()) return true;
   if (force || now >= source.next) return true;
   return key === "limits" && source.rows?.some(r => r.reset > source.attempt && r.reset <= now);
 }
@@ -76,7 +78,7 @@ export function finish(state, keys, report, now, verify = false) {
   for (const [i, key] of keys.entries()) {
     const previous = state[key] ?? {};
     const result = results[i];
-    const error = result?.error || (!result?.checked_at ? "read" : null);
+    const error = result?.error || (!Number.isFinite(timestamp(result?.checked_at)) || !Array.isArray(result.metrics) ? "read" : null);
     const data = error ? { ...previous, error } : reading(key, result);
     data.loading = false;
     data.attempt = started;
@@ -98,6 +100,10 @@ export async function fetchUsage(source) {
     const result = await exec(bin, ["board-usage", source], { timeout: 15000 });
     if (result.code !== 0) return;
     const report = JSON.parse(result.stdout);
+    if (source === "agents") {
+      if (Array.isArray(report) && report.every(name => ["codex", "opencode", "claude"].includes(name))) return report;
+      return;
+    }
     if (Array.isArray(report.limits) && Array.isArray(report.usage)) return report;
   } catch {
     // Process diagnostics may contain credentials.
