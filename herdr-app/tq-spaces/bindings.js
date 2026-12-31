@@ -70,8 +70,9 @@ export class TaskBindings {
         const result = await exec(bin, ["board", "--all"], { timeout: 15000 });
         if (result.code !== 0) return;
         const board = JSON.parse(result.stdout);
-        const projects = (board.projects ?? []).filter(p => !p.archived);
-        const { bySpace, launching } = indexSpaces(board.tasks, projects, board.orchestrator_title);
+        const allProjects = board.projects ?? [];
+        const { bySpace, launching } = indexSpaces(board.tasks, allProjects, board.orchestrator_title);
+        const projects = allProjects.filter(p => !p.archived);
         const signature = JSON.stringify([[...bySpace], launching, projects, board.project_titles, board.planner_title]);
         this.marker = board.data_dir === this.dataDir ? marker : undefined;
         this.dataDir = board.data_dir || this.dataDir;

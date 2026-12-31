@@ -309,6 +309,15 @@ for (const narrow of [false, true]) {
   assert.deepEqual(commands.splice(0), [["space.select", { id: "session-two" }]]);
   await refreshSessions();
 }
+projects[1].archived = true;
+await refreshSessions();
+assert.deepEqual(view.spaces.bindings.projects.map(p => p.key), ["one"]);
+assert.deepEqual(draw(), [first, second, "A· First", "Planner", "code", "Same"]);
+assert.deepEqual(draw("*"), ["Same"]);
+assert.equal(view.spaces.bindings.counts(open).get("*"), 1);
+projects[1].archived = false;
+await refreshSessions();
+assert.deepEqual(draw("two"), [second]);
 open.pop();
 assert.deepEqual(draw("two"), []);
 assert.equal(view.spaces.bindings.counts(open).has("two"), false);

@@ -108,7 +108,8 @@ Selecting a project alone never starts an agent.
 
 While the Space is open, **Example App · Orchestrator** appears above the task groups
 in that project and in All projects. Click the row to return to the Space. Closing
-the Space removes the row and its count.
+the Space removes the row and its count. Archiving the project hides it from the
+picker and keeps its open orchestrator in All projects.
 The agent uses `default_profile` and starts in the project folder or, for a project
 without a path, in `<tasks_dir>/projects/example-app` (by default
 `~/.herdr/tq/projects/example-app`). The first message identifies the project.
