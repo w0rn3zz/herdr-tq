@@ -1,5 +1,6 @@
 # Self-review
 
+On the `local` route, use the local base branch and review without fetching or publishing.
 Look at the branch diff against the default branch and at the brief. Look only for what matters: bugs, behavior without
 tests, violations of the repository's rules, anything beyond the task, duplication, dead code and an old solution
 left next to the new one. Leave style alone, and do not fix things yourself.

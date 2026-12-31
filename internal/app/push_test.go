@@ -117,8 +117,8 @@ func (f *fakeGit) WorktreeAt(_ context.Context, _, _, branch string) (string, er
 	path := filepath.Join(f.dir, branch)
 	return path, os.MkdirAll(path, 0o755)
 }
-func (f *fakeGit) Unsaved(context.Context, string) (string, error)      { return "", nil }
-func (f *fakeGit) RemoveWorktree(context.Context, string, string) error { return nil }
+func (f *fakeGit) Unsaved(context.Context, string, string) (string, error) { return "", nil }
+func (f *fakeGit) RemoveWorktree(context.Context, string, string) error    { return nil }
 func (f *fakeGit) Pushed(context.Context, string, string) (string, string, string, error) {
 	if f.pushed == "" {
 		return "", "", "", errors.New("not on the server")

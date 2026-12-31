@@ -83,15 +83,35 @@ func (GitCLI) WorktreeAt(ctx context.Context, repo, path, branch string) (string
 	return path, nil
 }
 
-// Unsaved lists uncommitted files and commits on no remote branch; empty — the worktree can go safely.
-func Unsaved(ctx context.Context, path string) (string, error) {
+// completedBranch is empty unless the subtask reached Done.
+func Unsaved(ctx context.Context, path, completedBranch string) (string, error) {
 	var left []string
-	status, err := xexec.Git(ctx, path, "status", "--porcelain")
+	status, err := xexec.Git(ctx, path, "status", "--porcelain", "--untracked-files=normal")
 	if err != nil {
 		return "", err
 	}
 	if status != "" {
 		left = append(left, i18n.T("uncommitted files: %d", len(strings.Split(status, "\n"))))
+	}
+	remotes, err := xexec.Git(ctx, path, "remote")
+	if err != nil {
+		return "", err
+	}
+	if remotes == "" {
+		if completedBranch == "" {
+			return i18n.T("local commits require a completed subtask with a known branch"), nil
+		}
+		branch, err := xexec.Git(ctx, path, "branch", "--show-current")
+		if err != nil {
+			return "", err
+		}
+		if branch != completedBranch {
+			return i18n.T("expected a worktree on branch %s at %s", completedBranch, path), nil
+		}
+		if _, err := xexec.Git(ctx, path, "rev-parse", "--verify", "refs/heads/"+completedBranch+"^{commit}"); err != nil {
+			return "", err
+		}
+		return strings.Join(left, ", "), nil
 	}
 	commits, err := xexec.Git(ctx, path, "log", "--oneline", "HEAD", "--not", "--remotes")
 	if err != nil {
@@ -154,7 +174,7 @@ func cmpErr(err, fallback error) error {
 // Git — git operations on the subtask's clone and worktrees; the app depends on this, not on the git binary.
 type Git interface {
 	WorktreeAt(ctx context.Context, repo, path, branch string) (string, error)
-	Unsaved(ctx context.Context, path string) (string, error)
+	Unsaved(ctx context.Context, path, completedBranch string) (string, error)
 	RemoveWorktree(ctx context.Context, repo, path string) error
 	Pushed(ctx context.Context, path, sha string) (repo, commit, branch string, err error)
 }
@@ -162,7 +182,9 @@ type Git interface {
 // GitCLI is Git through the git binary.
 type GitCLI struct{}
 
-func (GitCLI) Unsaved(ctx context.Context, path string) (string, error) { return Unsaved(ctx, path) }
+func (GitCLI) Unsaved(ctx context.Context, path, completedBranch string) (string, error) {
+	return Unsaved(ctx, path, completedBranch)
+}
 func (GitCLI) RemoveWorktree(ctx context.Context, repo, path string) error {
 	return RemoveWorktree(ctx, repo, path)
 }
