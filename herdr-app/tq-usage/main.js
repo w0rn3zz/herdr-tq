@@ -99,48 +99,75 @@ export default class Usage extends View {
 
   select(days, refresh = false) {
     this.days = days;
-    setShared(panel, { days, refresh, request: Date.now() });
+    this.opened ??= Date.now();
+    if (refresh) this.refreshAt = Date.now();
+    setShared(panel, { days, opened: this.opened, refreshAt: this.refreshAt });
   }
 
   tick(cx) {
     const now = Date.now();
     const open = shared(panel);
-    const manual = open?.refresh && open.request !== this.request;
-    this.request = open?.request;
+    const manual = open?.refreshAt != null && open.refreshAt !== this.request;
+    this.request = open?.refreshAt;
     const state = this.state;
-    const keys = [];
-    if (!state.limits?.loading && !state.codex?.loading) {
-      if (due("limits", state.limits, now, manual)) keys.push("limits");
-      if (open && due("codex", state.codex, now, manual)) keys.push("codex");
+    if (this.openedPanel !== open?.opened) this.pending = null;
+    this.openedPanel = open?.opened;
+    if (manual) {
+      this.pending = new Set(["limits", "codex", open.days === 7 ? "week" : "today"]
+        .filter(key => !state[key]?.loading));
     }
-    if (keys.length) this.load(cx, keys);
+    const requested = key => due(key, state[key], now, this.pending?.has(key));
+    if (!this.checkingOwner && !state.limits?.loading && !state.codex?.loading) {
+      const keys = [];
+      if (requested("limits")) keys.push("limits");
+      if (open && requested("codex")) keys.push("codex");
+      const verify = open && open.opened !== state.checkedOpening;
+      if (keys.length || verify) this.load(cx, keys, open?.opened);
+    }
     if (open) {
       const key = open.days === 7 ? "week" : "today";
-      if (due(key, state[key], now, manual)) this.load(cx, [key]);
+      if (requested(key)) this.load(cx, [key]);
     }
     cx.notify();
   }
 
-  load(cx, keys) {
-    for (const key of keys) this.state[key] = { ...this.state[key], loading: true, started: Date.now() };
-    setShared(cache, this.state);
+  load(cx, keys, opened) {
+    const state = this.state;
+    const verify = opened != null && opened !== state.checkedOpening;
+    if (verify) this.checkingOwner = true;
+    for (const key of keys) {
+      this.pending?.delete(key);
+      state[key] = { ...state[key], loading: true, started: Date.now() };
+    }
+    setShared(cache, state);
     cx.spawn(async cx => {
-      const report = await fetchUsage(keys.length === 2 ? "both" : keys[0]);
-      finish(this.state, keys, report, Date.now());
-      setShared(cache, this.state);
+      const report = await fetchUsage(keys.length === 2 ? "both" : keys[0] ?? "owner");
+      if (verify) {
+        this.checkingOwner = false;
+        state.checkedOpening = opened;
+      }
+      finish(state, keys, report, Date.now(), verify);
+      setShared(cache, state);
       cx.notify();
     });
   }
 
-  render() {
-    const now = Date.now();
+  visibleData() {
     const state = this.state ?? shared(cache) ?? {};
     const open = shared(panel);
-    const data = { limits: state.limits };
-    if (open || this.isPanel) {
-      data.codex = state.codex ?? { loading: true };
-      data.opencode = state[open?.days === 7 ? "week" : "today"] ?? { loading: true };
-    }
+    if (!open && !this.isPanel) return { limits: state.limits };
+    // A reply from a read started before this popup opened cannot verify its owner.
+    const checked = open && open.opened === state.checkedOpening;
+    return {
+      limits: (checked && state.limits) || { loading: true },
+      codex: (checked && state.codex) || { loading: true },
+      opencode: state[open?.days === 7 ? "week" : "today"] ?? { loading: true },
+    };
+  }
+
+  render() {
+    const now = Date.now();
+    const data = this.visibleData();
     const summary = summarize(data, now);
     const t = theme();
     if (this.isPanel) return this.panel(t, data, summary, now);

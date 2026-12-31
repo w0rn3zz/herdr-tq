@@ -14,6 +14,8 @@ func boardUsage(ctx context.Context, source string, out io.Writer) int {
 	var readings []usage.Reading
 	var since time.Time
 	switch source {
+	case "owner":
+		_, _, since = codex.Read(ctx, false, false)
 	case "limits", "codex", "both":
 		limits, tokens, at := codex.Read(ctx, source != "codex", source != "limits")
 		since = at

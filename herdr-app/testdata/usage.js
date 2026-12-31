@@ -92,13 +92,17 @@ function shared(key) { return values.get(key); }
 function setShared(key, value) { values.set(key, structuredClone(value)); }
 function home() { return "/home"; }
 async function readTextFile() { return "/bin/tq\n"; }
+let owner = report.account_since;
 async function exec(bin, args) {
   assert.equal(bin, "/bin/tq");
   assert.equal(args[0], "board-usage");
   const source = args[1];
   calls.push(source);
-  const result = ["today", "week"].includes(source) ? { usage: [local] } : {
-    ...report, limits: [{ ...limitsResult, metrics: [] }],
+  if (source === "owner") {
+    return { code: 0, stdout: JSON.stringify({ account_since: owner, limits: [], usage: [] }) };
+  }
+  const result = ["today", "week"].includes(source) ? { limits: [], usage: [local] } : {
+    ...report, account_since: owner, limits: [{ ...limitsResult, metrics: [] }],
   };
   return { code: 0, stdout: JSON.stringify(result) };
 }
@@ -128,4 +132,53 @@ await tick(20, ["both", "week"]);
 sidebar.select(7, true);
 await tick(20, ["both", "week"]);
 setShared(panel, null);
-await tick(35, ["limits"]);
+await tick(25, ["limits"]);
+
+clock += 12000;
+const popup = new Usage();
+popup.isPanel = true;
+popup.select(1);
+assert.ok(sidebar.state.codex.rows.length);
+assert.equal(popup.visibleData().codex.rows, undefined);
+assert.equal(sidebar.visibleData().limits.rows, undefined);
+assert.ok(popup.visibleData().opencode.rows.length);
+owner = iso(clock);
+await tick(25.2, ["owner", "today"]);
+assert.equal(sidebar.state.codex, undefined);
+assert.equal(sidebar.state.limits, undefined);
+assert.ok(sidebar.state.today.rows.length);
+await tick(25.2, ["both"]);
+assert.equal(sidebar.state.account, owner);
+
+clock += 5 * 60000;
+sidebar.tick(cx);
+assert.ok(sidebar.state.limits.loading);
+popup.select(1, true);
+await tick(30.2, ["limits", "today"]);
+await tick(30.2, ["codex"]);
+await tick(30.2, []);
+
+setShared(panel, null);
+clock += 5 * 60000;
+sidebar.tick(cx);
+const reopened = new Usage();
+reopened.isPanel = true;
+reopened.select(1);
+await tick(35.2, ["limits", "today"]);
+assert.equal(reopened.visibleData().codex.rows, undefined);
+assert.equal(sidebar.visibleData().limits.rows, undefined);
+await tick(35.2, ["owner"]);
+assert.ok(reopened.visibleData().codex.rows.length);
+
+setShared(panel, null);
+clock += 12000;
+owner = undefined;
+const offline = new Usage();
+offline.isPanel = true;
+offline.select(1);
+await tick(35.4, ["owner"]);
+assert.equal(offline.visibleData().codex.error, "read");
+assert.equal(offline.visibleData().codex.rows, undefined);
+assert.equal(sidebar.visibleData().limits.rows, undefined);
+assert.ok(offline.visibleData().opencode.rows.length);
+await tick(35.4, []);

@@ -34,7 +34,7 @@ done
 	if err := os.WriteFile(filepath.Join(dir, "codex"), []byte(server), 0700); err != nil {
 		t.Fatal(err)
 	}
-	for _, source := range []string{"limits", "codex", "both"} {
+	for _, source := range []string{"owner", "limits", "codex", "both"} {
 		var out, stderr bytes.Buffer
 		if Run(t.Context(), []string{"board-usage", source}, &out, &stderr) != 0 || stderr.Len() != 0 || strings.Contains(out.String(), "secret") {
 			t.Fatal("failed or unsafe output", source)
@@ -46,7 +46,7 @@ done
 		if json.Unmarshal(out.Bytes(), &result) != nil || result.AccountSince == "" {
 			t.Fatal("missing account check")
 		}
-		if (len(result.Limits) == 1) != (source != "codex") || (len(result.Usage) == 1) != (source != "limits") {
+		if (len(result.Limits) == 1) != (source == "limits" || source == "both") || (len(result.Usage) == 1) != (source == "codex" || source == "both") {
 			t.Fatal("wrong sources", source)
 		}
 		if len(result.Limits) > 0 && (result.Limits[0].Error != "" || *result.Limits[0].Metrics[0].Value != 0) {

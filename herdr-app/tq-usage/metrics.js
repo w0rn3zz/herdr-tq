@@ -37,7 +37,15 @@ export function due(key, source, now, force) {
   return key === "limits" && source.rows?.some(r => r.reset > source.attempt && r.reset <= now);
 }
 
-export function finish(state, keys, report, now) {
+export function finish(state, keys, report, now, verify = false) {
+  if (verify && !report?.account_since) {
+    delete state.account;
+    for (const key of ["limits", "codex"]) {
+      const retryAt = state[key]?.retryAt ?? 0;
+      state[key] = { error: "read", retryAt, next: now + intervals[key] * 60000 };
+    }
+    return;
+  }
   const started = state[keys[0]]?.started ?? now;
   const results = keys.map(k => k === "limits" ? report?.limits?.[0] : report?.usage?.[0]);
   const changed = report?.account_since && report.account_since !== state.account;
