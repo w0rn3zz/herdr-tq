@@ -18,8 +18,8 @@ function fixture() {
   const snapshot = {
     data_dir: data, projects: [{ key: "one" }, { key: "two" }, { key: "old", archived: true }],
     tasks: [
-      { key: "A", project: "one", session_space: "planner", subtasks: [{ space: "dev", suffix: "code" }, { space: "closed" }] },
-      { key: "B", session_space: "loose" }, { key: "C", project: "two", session_space: "other", subtasks: [{ suffix: "code" }] },
+      { key: "A", labels: {}, project: "one", session_space: "planner", subtasks: [{ space: "dev", suffix: "code" }, { space: "closed" }] },
+      { key: "B", labels: {}, session_space: "loose" }, { key: "C", labels: {}, project: "two", session_space: "other", subtasks: [{ suffix: "code" }] },
     ],
   };
   const stats = { commands: 0, writes: 0, actions: [] };
@@ -31,10 +31,13 @@ function fixture() {
       }
     }
   }
-  const clicks = new Map();
+  const clicks = new Map(), backgrounds = [];
   function div() {
-    let id;
+    let id, border;
     const element = new Proxy({
+      when(condition, fn) { return condition ? fn(element) : element; },
+      border_color(value) { border = value; return element; },
+      bg(color) { if (color && border === color) backgrounds.push(color); return element; },
       id(value) { id = value; return element; },
       on_click(fn) { clicks.set(id, fn); return element; },
     }, { get: (target, key) => target[key] ?? (() => element) });
@@ -89,11 +92,12 @@ function fixture() {
     const list = side.spaces;
     const row = label => ({ label, mt() { return this; } });
     list.projectHeader = group => row("project:" + group.project.key);
+    const orchestrator = list.orchestrator.bind(list);
     list.orchestrator = project => row("orchestrator:" + project.key);
     list.taskHeader = group => row(group.key);
     list.boundSpace = list.compact = list.row = r => row(r.w.id);
     return {
-      board, side, bindings: list.bindings,
+      board, side, orchestrator, backgrounds, bindings: list.bindings,
       pick(key) { board.picker = { mode: "filter" }; board.pickProject(board.cx, key); },
       rows(narrow = false) { return Array.from(list.grouped({}, narrow, live, [], {}), r => r.label); },
     };
@@ -407,26 +411,109 @@ test("a second filter selection before the snapshot arrives supersedes the direc
   assert.equal(board.sel, null);
 });
 
-test("the project menu opens only on click and follows the returned terminal even on reuse", async () => {
-  const { open, clicks, stats } = fixture();
-  const { board } = open();
+test("project management and shared filters never start a session", async () => {
+  const { open, clicks, stats, div } = fixture();
+  const { board, side, pick, bindings } = open();
   await flush();
-  board.input = board.dialog = () => {};
-  const calls = [];
-  board.tq = async args => {
-    calls.push([...args]);
-    return { code: 0, body: { terminal: "tab-" + args[2], reused: calls.length === 3 } };
-  };
-  for (const key of ["one", "two", "one"]) {
-    board.picker = { edit: { key, repos: [], session_tab: "stale" } };
-    board.projectEditor({});
-    assert.equal(calls.length, stats.actions.length);
-    clicks.get("project-session")({}, board.cx);
+  board.input = div;
+  board.dialog = () => {};
+  board.picker = { edit: { key: "one", repos: [] } };
+  board.projectEditor({});
+  for (const id of ["project-save", "archive", "link-repo"]) assert.ok(clicks.has(id));
+  const buttons = () => [...clicks.keys()].filter(id => id?.startsWith("project-session"));
+  assert.deepEqual(buttons(), []);
+  for (const key of ["", "*", "two", "one"]) {
+    if (key === "*" || key === "one") side.pickProject(key, side.cx);
+    else pick(key);
     await flush();
-    assert.deepEqual(calls.at(-1), ["project", "session", key, "--json"]);
-    const [action, target] = stats.actions.at(-1);
-    assert.equal(action, "pane.focus");
-    assert.equal(target.terminal, "tab-" + key);
+    assert.equal(bindings.currentProject(), key);
+    assert.equal(board.currentProject(), key);
+    clicks.clear();
+    board.header({});
+    assert.deepEqual(buttons(), key && key !== "*" ? ["project-session-" + key] : []);
   }
-  assert.equal(stats.actions.length, 3);
+  assert.equal(stats.commands, 2);
+  assert.deepEqual(stats.actions, []);
+});
+
+test("board and Spaces focus the CLI terminal in either order and after closing a Space", async () => {
+  const { open, clicks, stats, host, live, snapshot, div, signal } = fixture();
+  const exec = host.exec, calls = [];
+  let started = 0;
+  host.exec = async (bin, args) => {
+    if (args[0] !== "project") return exec(bin, args);
+    calls.push([...args]);
+    const project = snapshot.projects.find(p => p.key === args[2]);
+    const reused = live.some(s => s.id === project.session_space);
+    if (!reused) {
+      project.session_space = "space-" + ++started;
+      project.session_tab = "tab-" + started;
+      live.push({ id: project.session_space });
+      signal(data + "/changed");
+    }
+    return { code: 0, stdout: JSON.stringify({ terminal: project.session_tab, reused }) };
+  };
+  const { board, side, pick, orchestrator, backgrounds, bindings } = open();
+  await flush();
+  board.input = div;
+  function header(key, active) {
+    clicks.clear();
+    backgrounds.length = 0;
+    board.header({ closable: "green" });
+    assert.equal(backgrounds.includes("green"), active);
+    return () => clicks.get("project-session-" + key)({}, board.cx);
+  }
+  for (const [key, boardFirst] of [["one", true], ["two", false]]) {
+    pick(key);
+    await flush();
+    const fromSpaces = () => {
+      const project = bindings.projects.find(p => p.key === key);
+      orchestrator(project, live.find(s => s.id === project.session_space), {}, false);
+      clicks.get("orchestrator-" + key)({}, side.cx);
+    };
+    const before = started;
+    async function launch(useBoard, alreadyOpen, expectedStarts) {
+      const fromBoard = header(key, alreadyOpen);
+      const count = calls.length;
+      if (useBoard) {
+        fromBoard();
+        header(key, alreadyOpen)();
+      } else {
+        fromSpaces();
+        fromSpaces();
+      }
+      await flush();
+      assert.equal(calls.length, count + 1);
+      assert.deepEqual(calls.at(-1), ["project", "session", key, "--json"]);
+      assert.equal(started, before + expectedStarts);
+      assert.equal(stats.actions.length, calls.length);
+      const [action, target] = stats.actions.at(-1);
+      assert.equal(action, "pane.focus");
+      assert.equal(target.terminal, "tab-" + started);
+      header(key, true);
+    }
+    await launch(boardFirst, false, 1);
+    await launch(!boardFirst, true, 1);
+    await launch(!boardFirst, true, 1);
+    live.pop();
+    await launch(boardFirst, false, 2);
+  }
+});
+
+test("a direct agent request stays answerable outside the selected project", async () => {
+  const { host, snapshot, open, clicks, div } = fixture();
+  host.props = () => ({ selected: "C" });
+  host.InputState = { new: () => ({ on() {}, value: () => "Proceed" }) };
+  snapshot.tasks[2].requests = [{ id: 42, kind: "question", sub: "code", text: "Continue?" }];
+  const { board, bindings } = open();
+  await flush();
+  board.text = board.input = div;
+  board.taskPanel = (t, task) => board.requestBox(t, task, task.requests[0]);
+  const calls = [];
+  board.act = (_, args) => calls.push([...args]);
+  board.panel({});
+  clicks.get("answer-send-42")({}, board.cx);
+  assert.deepEqual(calls, [["resolve", "42", "--answer", "Proceed"]]);
+  assert.equal(board.currentProject(), "one");
+  assert.equal(bindings.currentProject(), "one");
 });

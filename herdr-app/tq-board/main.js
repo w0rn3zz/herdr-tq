@@ -1,7 +1,7 @@
 import { ProjectFilter } from "./project-filter.js";
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, TextView } from "gpui-base";
-import { checking, exec, pickFolder, home, props, theme, settings, notify, watchFolder, window, run, readTextFile, writeTextFile, closeOverlay } from "herdr";
+import { checking, exec, pickFolder, home, props, theme, settings, notify, watchFolder, window, run, spaces, readTextFile, writeTextFile, closeOverlay } from "herdr";
 
 // The board is only a view: data comes from `tq board`, actions are tq commands. Transition rules live in tq.
 
@@ -184,7 +184,7 @@ const RU = {
   "Next: {0}": "Дальше: {0}",
   "Code": "Код",
   "Open in {0}": "Открыть в {0}",
-  "Open orchestrator": "Открыть оркестратор",
+  "Orchestrator": "Оркестратор",
   "Open instructions": "Открыть инструкции",
   "Open in IDE": "Открыть в IDE",
   "custom text": "свой текст",
@@ -1354,7 +1354,6 @@ export default class Board extends View {
 
     ];
     if (p.key) {
-      rows.push(this.button(t, "project-session", tr("Open orchestrator"), "", () => this.openSession(["project", "session", p.key])));
       if (this.picker.count != null && this.projectFolder.value() === (p.path ?? "")) {
         rows.push(div().text_size(12).text_color(t.muted).child(this.picker.count < 0
           ? tr("Could not read the folder") : tr("Repositories found: {0}", this.picker.count)));
@@ -1417,7 +1416,19 @@ export default class Board extends View {
     ]);
   }
 
+  orchestratorButton(t, project) {
+    const open = project.session_space && spaces().some(s => s.id === project.session_space);
+    const label = h_flex().gap(6).items_center()
+      .child(div().size(8).rounded(4).border_1().border_color(open ? t.closable : t.dim)
+        .when(Boolean(open), el => el.bg(t.closable)))
+      .child(this.board.orchestrator_title ?? tr("Orchestrator"));
+    return this.button(t, "project-session-" + project.key, label, "",
+      () => this.openSession(["project", "session", project.key]));
+  }
+
   header(t) {
+    const key = this.currentProject();
+    const project = this.projects().find(p => p.key === key);
     const tabs = [["tasks", tr("Tasks")], ["lanes", tr("Subtasks")]];
     const counts = { needs_me: 0, closable: 0, stale: 0, paused: 0 };
     for (const x of this.projectTasks()) {
@@ -1432,7 +1443,8 @@ export default class Board extends View {
           cx.notify();
         })))
       .when(Boolean(this.board) && !this.demo, (el) => el
-        .child(this.projectButton(t, "projects", this.currentProject(), (cx) => this.openPicker(cx, "filter"))))
+        .child(this.projectButton(t, "projects", key, (cx) => this.openPicker(cx, "filter")))
+        .when(Boolean(project), el => el.child(this.orchestratorButton(t, project))))
       .child(h_flex().p(2).gap(2).rounded(8).bg(t.surface).border_1().border_color(t.border).children(tabs.map(([id, label]) =>
         div().id(`view-${id}`).px(10).h(24).flex().items_center().rounded(6).cursor_pointer()
           .bg(this.view === id ? t.selected : t.surface).text_color(this.view === id ? t.foreground : t.muted)
