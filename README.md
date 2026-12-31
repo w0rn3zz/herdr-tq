@@ -40,7 +40,7 @@ backlog, pass `--project` to `tq new`. The board filter does not change the CLI'
 Click the project in a task's details to move it.
 
 The selector above Spaces shares the board's project. Counts include open Spaces linked by
-Herdr ID to planners and subtasks. Ordinary Spaces appear in both All projects and No project.
+Herdr ID to project orchestrators, planners and subtasks. Ordinary Spaces appear in both All projects and No project.
 Hiding an active Space leaves it focused and its agents running. The selection lives in
 `~/.config/tq/project-filter.json`, initially seeded from `board-ui.json`. Label filters stay on the board.
 
@@ -102,7 +102,13 @@ clone links. Files, tasks and the project record remain. Repeat init with the sa
 
 ### Project orchestrator
 
-Run `tq project session example-app` to open a dedicated Herdr Space on demand.
+On the board, press P, click **…** beside a project and choose **Open orchestrator**.
+You can also run `tq project session example-app`. Both open the agent tab on demand.
+Selecting a project alone never starts an agent.
+
+While the Space is open, **Example App · Orchestrator** appears above the task groups
+in that project and in All projects. Click the row to return to the Space. Closing
+the Space removes the row and its count.
 The agent uses `default_profile` and starts in the project folder or, for a project
 without a path, in `<tasks_dir>/projects/example-app` (by default
 `~/.herdr/tq/projects/example-app`). The first message identifies the project.

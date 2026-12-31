@@ -228,7 +228,7 @@ list.bindings.projects = [{key: "one"}];
 list.bindings.bySpace.set("task", {project:"one", key:"A"});
 list.bindings.bySpace.set("global1", {project:"one"});
 list.taskHeader = group => group.key;
-list.taskSpace = list.row = list.compact = r => r.w.id;
+list.boundSpace = list.row = list.compact = r => r.w.id;
 for (const [key, count, expected] of [["", 3, ["user","A","task","other"]], ["*", 2, ["user","other"]], ["one", 1, ["A","task"]]]) {
   list.bindings.project = key;
   view.openGlobal(cx);
