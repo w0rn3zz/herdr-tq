@@ -189,8 +189,15 @@ func TestOrchestratorCompatibility(t *testing.T) {
 	if _, err := a.StartProjectSession(ctx, "demo"); !errors.Is(err, fx.resumeErr) || len(fx.started) != 3 {
 		t.Fatal("fallback during outage")
 	}
+	if _, err := a.StartProjectSession(ctx, "demo"); !errors.Is(err, fx.resumeErr) || len(fx.started) != 3 {
+		t.Fatal("accepted an unverified resume")
+	}
+	fx.resumeErr = nil
 	if again := must(a.StartProjectSession(ctx, "demo"))(t); !again.Reused || len(fx.started) != 3 {
 		t.Fatal("lost the launched terminal")
+	}
+	if must(a.Projects(ctx))(t)[0].SessionVerifying {
+		t.Fatal("confirmation was not persisted")
 	}
 	fx.dead["t3"] = true
 	profile := a.cfg.Profiles[a.cfg.DefaultProfile]

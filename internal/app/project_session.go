@@ -83,7 +83,7 @@ func (a *App) StartProjectSession(ctx context.Context, key string) (ProjectSessi
 		}
 	}
 	resume := ""
-	if kind != "" && p.SessionAgent == kind && p.SessionFolder == dir && sessionUUID.MatchString(p.SessionID) {
+	if !p.SessionVerifying && kind != "" && p.SessionAgent == kind && p.SessionFolder == dir && sessionUUID.MatchString(p.SessionID) {
 		resume = p.SessionID
 	}
 	previous := p.SessionTerminal != ""
@@ -119,21 +119,33 @@ func (a *App) StartProjectSession(ctx context.Context, key string) (ProjectSessi
 		p.SessionTerminal, p.SessionSpace = h.Terminal, h.Space
 		p.SessionAgent, p.SessionFolder, p.SessionID, p.SessionNonce = kind, dir, id, nonce
 		p.SessionPending = false
+		p.SessionVerifying = resume != ""
 		if err := a.saveProjectSession(context.WithoutCancel(ctx), p); err != nil {
 			return ProjectSession{}, err
 		}
-		if resume != "" {
-			missing, err := a.Runtime.Exec.ResumeMissing(ctx, h, kind, resume)
+		if p.SessionVerifying {
+			confirmed, err := a.verifyProjectResume(ctx, p)
 			if err != nil {
 				return ProjectSession{}, err
 			}
-			if missing {
+			if !confirmed {
 				resume = ""
 				continue
 			}
 		}
 		return ProjectSession{Project: key, Terminal: h.Terminal, Space: h.Space}, nil
 	}
+}
+
+// Keep the verification outstanding until the resume is confirmed or a replacement terminal is saved.
+func (a *App) verifyProjectResume(ctx context.Context, p store.Project) (bool, error) {
+	h := agents.Handle{Terminal: p.SessionTerminal, Space: p.SessionSpace}
+	missing, err := a.Runtime.Exec.ResumeMissing(ctx, h, p.SessionAgent, p.SessionID)
+	if err != nil || missing {
+		return false, err
+	}
+	p.SessionVerifying = false
+	return true, a.saveProjectSession(context.WithoutCancel(ctx), p)
 }
 
 func (a *App) projectBrief(p store.Project, profile string) string {
@@ -153,6 +165,9 @@ func (a *App) saveProjectSession(ctx context.Context, p store.Project) error {
 }
 
 func (a *App) projectSessionLive(ctx context.Context, p store.Project) (bool, error) {
+	if p.SessionVerifying {
+		return a.verifyProjectResume(ctx, p)
+	}
 	if p.SessionTerminal == "" && p.SessionSpace == "" {
 		return false, nil
 	}

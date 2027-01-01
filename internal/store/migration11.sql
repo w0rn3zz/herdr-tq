@@ -1,0 +1,1 @@
+ALTER TABLE projects ADD COLUMN session_verifying INTEGER NOT NULL DEFAULT 0;

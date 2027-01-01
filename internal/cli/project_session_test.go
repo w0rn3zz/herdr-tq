@@ -119,7 +119,8 @@ printf '{"terminal":"t-%s","space":"s-%s"}' "$TQ_TEST_SESSION_PROJECT" "$TQ_TEST
 	}
 }
 
-func TestCodexProjectResumeCLI(t *testing.T) {
+func setupCodexResume(t *testing.T) (func(string) string, string) {
+	t.Helper()
 	dir := setup(t)
 	old := newExec
 	newExec = func() agents.Executor { return agents.Herdr{} }
@@ -134,6 +135,7 @@ func TestCodexProjectResumeCLI(t *testing.T) {
 	}
 	mustRun(t, "project", "new", "Demo")
 	t.Setenv("PATH", dir)
+	t.Setenv("FAIL_ONCE", "")
 	t.Setenv("CODEX_THREAD_ID", "01a00000-0000-7000-8000-000000000001")
 	for name, script := range map[string]string{
 		"herdr-app": `
@@ -145,9 +147,23 @@ func TestCodexProjectResumeCLI(t *testing.T) {
  done
  exit 1`,
 		"hc": `
+ if [ "$2" = t2 ] && [ "$1" = "$FAIL_ONCE" ] && [ ! -f "$TQ_HOME/failed" ]; then
+   : > "$TQ_HOME/failed"
+   echo unavailable >&2
+   exit 1
+ fi
  case "$1 $2" in
  "get t1") echo '{"error":{"kind":"not_found"}}' >&2; exit 1 ;;
- "get t2") echo '{"state":"live","turn":0,"foreground":{"name":"zsh"},"labels":{"herdr.space":"s2"}}' ;;
+ "get t2")
+   if [ "$FAIL_ONCE" = get ]; then
+     if [ "$CONFIRMED" = yes ]; then turn=1
+     elif [ -f "$TQ_HOME/polled" ]; then echo unavailable >&2; exit 1
+     else : > "$TQ_HOME/polled"; turn=0
+     fi
+     printf '{"state":"live","turn":%s,"foreground":{"name":"codex"},"labels":{"herdr.space":"s2"}}' "$turn"
+     exit 0
+   fi
+   echo '{"state":"live","turn":0,"foreground":{"name":"zsh"},"labels":{"herdr.space":"s2"}}' ;;
  "read t2") printf '{"text":"ERROR: No saved session found with ID %s. Run codex resume without an ID"}' "$CODEX_THREAD_ID" ;;
  "get t3") echo '{"state":"live","turn":1,"foreground":{"name":"codex"},"labels":{"herdr.space":"s3"}}' ;;
  *) exit 1 ;;
@@ -172,6 +188,11 @@ func TestCodexProjectResumeCLI(t *testing.T) {
 	}
 	nonce, _, _ := strings.Cut(tail, "`")
 	mustRun(t, "project", "session", "demo", "bind", nonce)
+	return start, nonce
+}
+
+func TestCodexProjectResumeCLI(t *testing.T) {
+	start, nonce := setupCodexResume(t)
 	mustRun(t, "project", "session", "demo")
 	if !strings.Contains(start("2"), `"resume","`+os.Getenv("CODEX_THREAD_ID")+`"`) || !strings.Contains(start("3"), "history is unavailable") || strings.Contains(start("3"), os.Getenv("CODEX_THREAD_ID")) {
 		t.Fatal("expected one exact resume followed by recovery")
@@ -181,5 +202,41 @@ func TestCodexProjectResumeCLI(t *testing.T) {
 	}
 	if _, code := run(t, "project", "session", "demo", "bind", nonce); code == 0 {
 		t.Fatal("accepted a stale thread")
+	}
+}
+
+func TestCodexResumeRetryRead(t *testing.T) {
+	start, _ := setupCodexResume(t)
+	t.Setenv("FAIL_ONCE", "read")
+	if out, code := run(t, "project", "session", "demo"); code == 0 || !strings.Contains(out, "unavailable") {
+		t.Fatal(out)
+	}
+	for range 2 {
+		if out := mustRun(t, "project", "session", "demo", "--json"); !strings.Contains(out, `"t3"`) {
+			t.Fatal(out)
+		}
+	}
+	if !strings.Contains(start("3"), "history is unavailable") || strings.Contains(start("3"), `"resume"`) {
+		t.Fatal("expected a single fresh recovery")
+	}
+}
+
+func TestCodexResumeRetryGet(t *testing.T) {
+	setupCodexResume(t)
+	t.Setenv("FAIL_ONCE", "get")
+	t.Setenv("CONFIRMED", "no")
+	for range 2 {
+		if out, code := run(t, "project", "session", "demo"); code == 0 || !strings.Contains(out, "unavailable") {
+			t.Fatalf("unverified resume: %s", out)
+		}
+	}
+	t.Setenv("CONFIRMED", "yes")
+	var result app.ProjectSession
+	out := mustRun(t, "project", "session", "demo", "--json")
+	if json.Unmarshal([]byte(out), &result) != nil || !result.Reused || result.Terminal != "t2" {
+		t.Fatal(out)
+	}
+	if _, err := os.Stat(filepath.Join(os.Getenv("TQ_HOME"), "start3")); !os.IsNotExist(err) {
+		t.Fatal("unexpected launch")
 	}
 }
