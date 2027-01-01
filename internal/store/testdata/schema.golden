@@ -71,7 +71,7 @@ CREATE TABLE projects (
     name TEXT NOT NULL,
     color TEXT NOT NULL DEFAULT '',
     archived INTEGER NOT NULL DEFAULT 0
-, path TEXT NOT NULL DEFAULT '', default_profile TEXT NOT NULL DEFAULT '', default_route TEXT NOT NULL DEFAULT '', task_prefix TEXT NOT NULL DEFAULT '', session_terminal TEXT NOT NULL DEFAULT '', session_space TEXT NOT NULL DEFAULT '');
+, path TEXT NOT NULL DEFAULT '', default_profile TEXT NOT NULL DEFAULT '', default_route TEXT NOT NULL DEFAULT '', task_prefix TEXT NOT NULL DEFAULT '', session_terminal TEXT NOT NULL DEFAULT '', session_space TEXT NOT NULL DEFAULT '', session_agent TEXT NOT NULL DEFAULT '', session_folder TEXT NOT NULL DEFAULT '', session_id TEXT NOT NULL DEFAULT '', session_nonce TEXT NOT NULL DEFAULT '', session_pending INTEGER NOT NULL DEFAULT 0);
 
 CREATE TABLE prs (
   id           INTEGER PRIMARY KEY,

@@ -69,3 +69,7 @@ func (offlineExec) CloseSpace(context.Context, string) error { return errOffline
 func (offlineExec) Agents(context.Context) (map[string][]string, error) {
 	return nil, errOffline
 }
+
+func (offlineExec) ResumeMissing(context.Context, agents.Handle, string, string) (bool, error) {
+	return false, errOffline
+}

@@ -2,6 +2,15 @@ package i18n
 
 func init() {
 	register("ru", map[string]string{
+		"Remove %s from the orchestrator command. tq selects the session ID.": "Уберите %s из команды оркестратора. ID диалога выбирает tq.",
+
+		"Herdr did not confirm the launch. Verify that no orchestrator is running before using tq project session %s clear-pending":           "Herdr не подтвердил запуск. Убедитесь, что оркестратор не работает, прежде чем выполнить tq project session %s clear-pending",
+		"First run `tq project session %s bind %s` in this Codex thread to save its ID. If this fails, report the gap and continue recovery.": "Сначала выполни `tq project session %s bind %s` в этом диалоге Codex для сохранения его ID. При ошибке сообщи о пробеле и продолжи восстановление.",
+		"Previous chat history is unavailable or incompatible. Say so and identify what cannot be recovered from tq.":                         "История прошлого диалога недоступна или несовместима. Скажи об этом и укажи, что нельзя восстановить из tq.",
+		"Cannot verify the orchestrator terminal for project %s":                                                                              "Не удалось проверить терминал оркестратора проекта %s",
+		"Cannot bind this Codex thread to project %s":                                                                                         "Не удалось привязать этот диалог Codex к проекту %s",
+		"Could not verify session resume in terminal %s":                                                                                      "Не удалось подтвердить возобновление диалога в терминале %s",
+
 		"Follow skill %s. Use the project key for each JSON query. Restore context even without chat history. Check project details, repositories and root instructions. Show saved decisions alongside current tasks, stages, blockers and open questions. Flag gaps and where I am needed. During recovery do not start a Planner or agents, change stages or relay answers.": "Работай по скиллу %s. В каждом JSON-запросе указывай ключ проекта. Восстанови контекст даже без истории диалога. Проверь сведения о проекте, репозитории и корневые инструкции. Покажи сохранённые решения вместе с текущими задачами, стадиями, блокировками и открытыми вопросами. Отметь пробелы и где нужно моё участие. При восстановлении не запускай планировщика и исполнителей, не меняй стадии и не передавай ответы.",
 
 		"add|list <project> [<text>]":                         "add|list <проект> [<текст>]",

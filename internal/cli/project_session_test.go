@@ -41,15 +41,23 @@ func TestProjectSessionCLI(t *testing.T) {
 	}
 	script("herdr-app", `[ "$2" = space.new ] || exit 1
  echo '{"terminal":"t1","space":"s1"}'`)
+	if _, code := run(t, "project", "session", "demo"); code == 0 {
+		t.Fatal("retried an uncertain launch")
+	}
+	mustRun(t, "project", "session", "demo", "clear-pending")
 	if s := session(); s.Project != "demo" || s.Terminal != "t1" || s.Space != "s1" || s.Reused {
 		t.Fatalf("first: %+v", s)
 	}
 	script("herdr-app", "exit 1")
-	script("hc", `echo '{"state":"live","labels":{"herdr.space":"s1"}}'`)
+	script("hc", `echo '{"state":"live","foreground":{"name":"claude"},"labels":{"herdr.space":"s1"}}'`)
 	if s := session(); !s.Reused || s.Terminal != "t1" {
 		t.Fatalf("reuse: %+v", s)
 	}
-	script("hc", `echo '{"error":{"kind":"not_found"}}' >&2
+	script("hc", `if [ "$2" = t2 ]; then
+ echo '{"state":"live","turn":1,"foreground":{"name":"claude"},"labels":{"herdr.space":"s2"}}'
+ exit 0
+ fi
+ echo '{"error":{"kind":"not_found"}}' >&2
  exit 1`)
 	script("herdr-app", `echo '{"terminal":"t2","space":"s2"}'`)
 	if s := session(); s.Reused || s.Space != "s2" || s.Terminal != "t2" {
@@ -108,5 +116,70 @@ printf '{"terminal":"t-%s","space":"s-%s"}' "$TQ_TEST_SESSION_PROJECT" "$TQ_TEST
 		if !agents.TrustedIn(config, filepath.Join(dir, ".herdr", "tq", "projects", key)) {
 			t.Errorf("missing trust for %s", key)
 		}
+	}
+}
+
+func TestCodexProjectResumeCLI(t *testing.T) {
+	dir := setup(t)
+	old := newExec
+	newExec = func() agents.Executor { return agents.Herdr{} }
+	t.Cleanup(func() { newExec = old })
+	config := os.Getenv("TQ_CONFIG")
+	data, err := os.ReadFile(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(config, []byte(strings.ReplaceAll(string(data), `agent = "claude"`, `agent = "codex"`)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	mustRun(t, "project", "new", "Demo")
+	t.Setenv("PATH", dir)
+	t.Setenv("CODEX_THREAD_ID", "01a00000-0000-7000-8000-000000000001")
+	for name, script := range map[string]string{
+		"herdr-app": `
+ for i in 1 2 3; do
+   [ -f "$TQ_HOME/start$i" ] && continue
+   printf '%s\n' "$@" > "$TQ_HOME/start$i"
+   printf '{"terminal":"t%s","space":"s%s"}' "$i" "$i"
+   exit 0
+ done
+ exit 1`,
+		"hc": `
+ case "$1 $2" in
+ "get t1") echo '{"error":{"kind":"not_found"}}' >&2; exit 1 ;;
+ "get t2") echo '{"state":"live","turn":0,"foreground":{"name":"zsh"},"labels":{"herdr.space":"s2"}}' ;;
+ "read t2") printf '{"text":"ERROR: No saved session found with ID %s. Run codex resume without an ID"}' "$CODEX_THREAD_ID" ;;
+ "get t3") echo '{"state":"live","turn":1,"foreground":{"name":"codex"},"labels":{"herdr.space":"s3"}}' ;;
+ *) exit 1 ;;
+ esac`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+script), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	start := func(n string) string {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join(dir, "start"+n))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	mustRun(t, "project", "session", "demo")
+	_, tail, ok := strings.Cut(start("1"), "session demo bind ")
+	if !ok {
+		t.Fatal("missing registration")
+	}
+	nonce, _, _ := strings.Cut(tail, "`")
+	mustRun(t, "project", "session", "demo", "bind", nonce)
+	mustRun(t, "project", "session", "demo")
+	if !strings.Contains(start("2"), `"resume","`+os.Getenv("CODEX_THREAD_ID")+`"`) || !strings.Contains(start("3"), "history is unavailable") || strings.Contains(start("3"), os.Getenv("CODEX_THREAD_ID")) {
+		t.Fatal("expected one exact resume followed by recovery")
+	}
+	if out := mustRun(t, "project", "session", "demo", "--json"); !strings.Contains(out, `"t3"`) {
+		t.Fatal(out)
+	}
+	if _, code := run(t, "project", "session", "demo", "bind", nonce); code == 0 {
+		t.Fatal("accepted a stale thread")
 	}
 }
