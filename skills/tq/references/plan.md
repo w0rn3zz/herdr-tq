@@ -2,6 +2,18 @@
 
 Write to the registry only through `tq` (`tq --help`). Read with `tq show <task> --json`, `tq list --json`.
 
+## Project queue
+
+- Read `tq queue list --project <key> --json` in execution order. Each row has a one-based
+  `position`, `priority`, `task_id`, `key` and `title`. An empty queue returns `[]`.
+- Use `tq queue add TASK-1 [--priority LEVEL]` for a backlog task in an active project.
+  Priority order is `high`, `normal` (default), `low`. Queue commands never start work.
+- Change groups with `tq queue priority TASK-1 high`. The task joins the end of its new group.
+  Use `tq queue move TASK-1 --before TASK-2` only for distinct queued tasks in the same project
+  and priority group.
+- Use `tq queue remove TASK-1` to keep the task in the backlog without a queue position.
+  After changes, read the queue again for current positions.
+
 ## Task labels
 
 - Check `tq label list --json` for the shared catalog. Use exact, case-sensitive names.

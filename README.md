@@ -230,6 +230,29 @@ Imports and `tq new --ticket` keep the tracker key and use the existing internal
 linking a ticket that would identify a different task fails. Use `--prefix` only
 for local tasks.
 
+### Project queue
+
+Use the queue to order backlog tasks in an active project. Queue commands never start tasks.
+For example, with two backlog tasks in `example-app`:
+
+```sh
+tq queue add TASK-1
+tq queue add TASK-2 --priority high
+tq queue priority TASK-1 high
+tq queue move TASK-1 --before TASK-2
+tq queue list --project example-app
+tq queue remove TASK-2
+```
+
+The list numbers tasks from 1 across three priority groups in execution order, starting with
+`high`, then `normal` (the default), then `low`. Adding a task or changing its priority puts it
+at the end of its group. Move a task only before another queued task in the same project and
+priority group. Tasks leave the queue when they leave the backlog or change projects.
+
+Append `--json` to any queue command. The list returns an ordered array of objects with
+`position`, `priority`, `task_id`, `key` and `title`, or `[]` for an empty queue.
+Changes return the supplied task reference in `task` and a boolean `queued`.
+
 ### Task labels
 
 Labels belong to parent tasks and follow them between projects. All projects and tasks

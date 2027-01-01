@@ -20,7 +20,7 @@ person, agents or the watcher. Read the section for what you are doing:
 |---|---|
 | installing or configuring tq | `references/setup.md`; adapters — `references/adapters.md` |
 | coordinating a project as its orchestrator | `references/orchestrator.md` |
-| managing projects and labels, creating local tasks, planning tasks, bringing tasks from the tracker | `references/plan.md` |
+| managing projects, queues and labels, creating local tasks, planning tasks, bringing tasks from the tracker | `references/plan.md` |
 | an agent on a stage — the brief from tq names the section | `references/<section>.md`: `documents`, `dev`, `review`, `test`, `open-pr`, `push`, `ci`, `pr`, `research`, `observe` |
 
 If the brief also names addon skills, load them too; where they disagree with this skill, the addon wins.

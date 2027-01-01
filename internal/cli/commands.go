@@ -11,13 +11,14 @@ import (
 // command is a tq command; help, argument checks and allowed flags are all built from this table.
 // Texts are English and translated at render time.
 type command struct {
-	group string
-	name  string   // "sub add", "check done|undo"
-	args  string   // positional arguments in help
-	min   int      // how many positional arguments are required
-	flags []string // flags in help: "route R", "trust"; the name is the first word
-	help  string
-	more  []string // detail lines under the command
+	group         string
+	name          string   // "sub add", "check done|undo"
+	args          string   // positional arguments in help
+	min           int      // how many positional arguments are required
+	flags         []string // flags in help: "route R", "trust"; the name is the first word
+	requiredFlags bool
+	help          string
+	more          []string // detail lines under the command
 }
 
 const (
@@ -56,6 +57,12 @@ var commands = []command{
 	{group: "Projects", name: "project restore", args: "<project>", min: 1},
 	{group: "Projects", name: "project repo", args: "add|remove <project> <path>", min: 3},
 	{group: "Projects", name: "project move", args: "<task> [<project>]", flags: []string{"no-project"}, min: 1},
+
+	{group: "Project queue", name: "queue list", flags: []string{"project KEY"}, requiredFlags: true, help: "show positions in execution order"},
+	{group: "Project queue", name: "queue add", args: "<task>", min: 1, flags: []string{"priority LEVEL"}, help: "queue a backlog task without starting it (high, normal by default, low)"},
+	{group: "Project queue", name: "queue priority", args: "<task> LEVEL", min: 2, help: "move to the end of the new priority group"},
+	{group: "Project queue", name: "queue move", args: "<task>", min: 1, flags: []string{"before OTHER"}, requiredFlags: true, help: "reorder within the same project and priority"},
+	{group: "Project queue", name: "queue remove", args: "<task>", min: 1},
 
 	{group: "Labels", name: "label new", args: "<name>", min: 1, flags: []string{"color HEX"}},
 	{group: "Labels", name: "label list"},
@@ -134,7 +141,7 @@ var commands = []command{
 }
 
 // groups are the two-word commands: "sub add", "check done", "link pr".
-var groups = []string{"project", "label", "sub", "check", "link", "worktree", "dir", "adapter"}
+var groups = []string{"project", "queue", "label", "sub", "check", "link", "worktree", "dir", "adapter"}
 
 // names are how the command is typed: "check done|undo" is "check done" and "check undo".
 func (c command) names() []string {
@@ -166,7 +173,11 @@ func (c command) usage() string {
 	}
 	if len(c.more) == 0 {
 		for _, f := range c.flags {
-			parts = append(parts, "[--"+i18n.T(f)+"]")
+			flag := "--" + i18n.T(f)
+			if !c.requiredFlags {
+				flag = "[" + flag + "]"
+			}
+			parts = append(parts, flag)
 		}
 	} else if len(c.flags) > 0 {
 		parts = append(parts, i18n.T("[flags]"))
