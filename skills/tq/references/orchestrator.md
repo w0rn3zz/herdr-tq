@@ -43,9 +43,11 @@ tq list --project "$key" --json | jq -e --arg p "$key" '
          subtasks: (.subtasks | items({suffix,stage,status,needs_me,state,start_blocked,
            waiting_for: (.deps | items(select(.satisfied != true) | {on,until,satisfied}))}))})
   | def needs_me: (.requests | length) > 0 or any(.subtasks[]?; .needs_me);
-    sort_by((needs_me | not),
-            (any(.subtasks[]?; .start_blocked or .state.tone == "blocked") | not))
-  | {active:length, needs_me:map(select(needs_me)) | length, tasks:.[:12]}'
+    def blocked: any(.subtasks[]?; .start_blocked or .state.tone == "blocked");
+    sort_by((needs_me | not), (blocked | not))
+  | 12 as $limit
+  | {active:length, needs_me:map(select(needs_me)) | length,
+     hidden_blocked:(.[$limit:] | map(select(blocked)) | length), tasks:.[:$limit]}'
 ```
 
 Give a compact overview of the key, root, repositories and main working rules. Lead with
@@ -53,8 +55,10 @@ open questions and blockers, naming the task, subtask, stage and unmet dependenc
 reason when available. Distinguish questions from other open requests. Include current
 task keys, short titles and statuses alongside relevant dated decisions. Live tq state
 takes precedence over old decisions. Flag conflicts. State totals and any truncation.
-If attention items fall outside the first slice, read the remaining ones in small
-project-scoped slices. Read older decisions when relevant.
+If `hidden_blocked > 0` or `needs_me` exceeds the number of tasks shown, read the
+remaining attention items before summarizing. Keep the same project filter and sort,
+then replace the final object with `.[$limit:] | map(select(needs_me or blocked))`
+and read that result in small slices. Read older decisions when relevant.
 
 Explicitly note unavailable chat history and what cannot be recovered. An empty journal
 means no saved decisions. An empty task list means no active tasks. Missing required fields or null lists,
