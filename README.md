@@ -171,6 +171,19 @@ Say “Open the Planner for TASK-1” to hand it off. Only an explicit request t
 or reused the live one. Agree on the plan with the Planner before it adds subtasks.
 The orchestrator leaves stages and execution to the existing workflow.
 
+To reply to a specific open question from `tq ask`, use the project key and request ID.
+
+```sh
+tq answer 42 --project example-app --answer "Use port 443" --json
+```
+
+A successful send returns `{"request":42,"sent":true}` and closes that question.
+If the board refresh marker cannot be updated after delivery, the command still exits
+successfully and includes a `warning` in the receipt. Refresh the board manually.
+If the original agent session is unavailable or sending fails, the question stays open.
+The command never starts an agent or changes stages. It rejects other request types
+and questions that are already closed.
+
 ### Local task keys
 
 New local tasks start at `TASK-1`. Set `task_prefix = "TEAM"` at the top level of

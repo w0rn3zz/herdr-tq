@@ -378,6 +378,25 @@ func (t *Tx) CloseRequests(taskID int64, subID *int64, kind model.RequestKind) (
 	return res.RowsAffected()
 }
 
+// A working terminal cannot identify which question was answered. An explicit reply
+// to any question open at the same time can itself explain the resumed activity.
+func (t *Tx) CloseQuestionInTab(runID int64, since time.Time) (int64, error) {
+	var id int64
+	err := t.queryRow(`UPDATE requests AS q SET status = 'cancelled', answered_at = ?
+		WHERE q.run_id = ? AND q.kind = 'question' AND q.status = 'open'
+		AND julianday(q.created_at) < julianday(?)
+		AND NOT EXISTS (
+			SELECT 1 FROM requests AS other
+			WHERE other.run_id = q.run_id AND other.kind = 'question' AND other.id != q.id
+			AND (other.status = 'open' OR
+				(other.status = 'answered' AND julianday(other.answered_at) >= julianday(q.created_at)))
+		) RETURNING id`, fmtTime(t.now), runID, fmtTime(since)).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return id, err
+}
+
 func (t *Tx) InsertQuestion(taskID, subID, runID int64, text string) (int64, error) {
 	res, err := t.exec(`INSERT INTO requests (task_id, sub_id, run_id, kind, text, created_at) VALUES (?, ?, ?, 'question', ?, ?)`,
 		taskID, subID, runID, text, fmtTime(t.now))

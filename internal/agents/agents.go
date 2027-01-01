@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -25,6 +26,7 @@ type Spec struct {
 }
 
 type Handle struct {
+	TQLabel  string `json:"-"`
 	Terminal string
 	Space    string
 }
@@ -38,6 +40,7 @@ const (
 )
 
 type State struct {
+	TQLabel    string
 	Turn       int
 	Foreground string
 	Live       bool
@@ -178,7 +181,7 @@ func parseState(out []byte) (State, error) {
 	}
 	// The agent has answered and the shell is in the foreground again: the agent exited, the tab stayed.
 	exited := g.Turn > 0 && shells[g.Foreground.Name]
-	st := State{Turn: g.Turn, Foreground: g.Foreground.Name, Live: g.State == "live" && !exited, Space: g.Labels["herdr.space"]}
+	st := State{Turn: g.Turn, Foreground: g.Foreground.Name, Live: g.State == "live" && !exited, Space: g.Labels["herdr.space"], TQLabel: g.Labels["tq"]}
 	if g.StatusMS > 0 {
 		st.Since = time.UnixMilli(g.StatusMS)
 	}
@@ -190,6 +193,31 @@ func parseState(out []byte) (State, error) {
 
 func run(ctx context.Context, name string, args ...string) ([]byte, error) {
 	return xexec.Run(ctx, "", name, args...)
+}
+
+func (s State) MatchesAgent(command string) bool {
+	argv := strings.Fields(command)
+	if len(argv) == 0 || s.Foreground == "" || shells[strings.ToLower(s.Foreground)] {
+		return false
+	}
+	var expected string
+	// A wrapper may name the agent before its flags. Option values are not executables.
+	for _, arg := range argv {
+		if strings.HasPrefix(arg, "-") {
+			break
+		}
+		switch name := filepath.Base(arg); name {
+		case "claude", "codex", "opencode":
+			if expected != "" && expected != name {
+				return false
+			}
+			expected = name
+		}
+	}
+	if expected == "" {
+		expected = filepath.Base(argv[0])
+	}
+	return strings.EqualFold(s.Foreground, expected)
 }
 
 // Uses reports whether argv runs agent name (claude, codex), also via a wrapper like `<wrapper> claude`.

@@ -90,6 +90,7 @@ var commands = []command{
 	{group: groupTasks, name: "adapter check", args: "prs|releases|images|notices|signals [<task>]", min: 1,
 		help: "call the adapter from [adapters] and check its answer against the contract (~/.agents/skills/tq/references/adapters.md)",
 		more: []string{"without a task — on a sample task with one merged PR"}},
+	{group: groupTasks, name: "answer", args: "<request id>", min: 1, flags: []string{"project P", "answer text"}, help: "send an answer to an open agent question in this project"},
 	{group: groupTasks, name: "resolve", args: "<request id>", min: 1, flags: []string{"answer text"}, help: "close a request from \"needs me\""},
 
 	{group: groupSubtasks, name: "sub add", args: "<task> <suffix> <title>", min: 3,

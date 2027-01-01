@@ -320,14 +320,16 @@ func TestQuestionClosesWhenAgentResumes(t *testing.T) {
 	t.Parallel()
 	fx := &stateExec{}
 	h := newHarness(t, fx)
-	h.inDev("PROJ-14", SubSpec{Skip: []string{"Research"}}).start().ask("What timeout should I set?")
+	g := h.inDev("PROJ-14", SubSpec{Skip: []string{"Research"}}).start()
+	g.ask("What timeout should I set?")
 
 	fx.state = agents.State{Live: true, State: "idle", Since: time.Now().Add(-20 * time.Minute)}
 	h.watch()
 	if k := h.requests("PROJ-14"); len(k) != 1 {
 		t.Fatalf("the agent waits for an answer: the question is open, no duplicate quiet request: %v", k)
 	}
-	fx.state = agents.State{Live: true, State: "working", Since: time.Now().Add(time.Second)}
+	fx.state = must(h.fx.State(h.ctx, g.Terminal))(t)
+	fx.state.State, fx.state.Since = agents.Working, time.Now().Add(time.Second)
 	h.watch()
 	if k := h.requests("PROJ-14"); len(k) != 0 {
 		t.Fatalf("answered in the tab, the question must close: %v", k)
@@ -371,13 +373,61 @@ func TestReviewFindingsWithClosedTabResumeAgent(t *testing.T) {
 // The author's session was reopened by hand after its tab closed: comments go there, no copy starts.
 func TestReviewFindingsGoToManuallyOpenedSession(t *testing.T) {
 	t.Parallel()
-	h := newHarness(t, &deadExec{})
+	fx := &stateExec{}
+	h := newHarness(t, fx)
 	_, dev := h.inReview("PROJ-17")
+	must(h.a.ChangeProject(h.ctx, "new", "", "Demo"))(t)
+	must(h.a.MoveProject(h.ctx, "PROJ-17", "demo"))(t)
+	for term := range h.fx.spaceOf {
+		h.fx.kill(term)
+	}
+	fx.state = agents.State{Live: true, Space: "manual", Foreground: "claude"}
 	h.fx.manual = map[string][]string{dev.Worktree: {"t9"}}
 	before, _ := h.started()
 	h.prs("PROJ-17", autoReview("abc1234", 1))
 	if n, _ := h.started(); n != before || len(h.sent("t9")) != 1 {
 		t.Fatalf("comments go to the hand-opened session t9, no new tab: runs %d→%d, sent %v", before, n, h.fx.sent)
+	}
+	if got := h.show("PROJ-17").Subtasks[0].Space; got != "manual" {
+		t.Fatalf("adopted Space: %q", got)
+	}
+	if err := h.a.store.Write(h.ctx, func(tx *store.Tx) error {
+		run, err := tx.RunByID(dev.Run)
+		if err != nil {
+			return err
+		}
+		return tx.SetSubSpace(run.SubID, h.fx.spaceOf[dev.Terminal])
+	}); err != nil {
+		t.Fatal(err)
+	}
+	id := dev.ask("Port?")
+	if err := h.a.Answer(h.ctx, "demo", id, "443"); err != nil {
+		t.Fatal(err)
+	}
+	id = dev.ask("Host?")
+	fx.state.Space = h.fx.spaceOf[dev.Terminal]
+	if _, err := h.a.Resolve(h.ctx, id, "wrong"); err == nil || len(h.sent("t9")) != 2 {
+		t.Fatal("accepted the previous Space")
+	}
+	fx.state.Space = "manual"
+	must(h.a.Resolve(h.ctx, id, "example.com"))(t)
+	if len(h.sent("t9")) != 3 {
+		t.Fatal(h.fx.sent)
+	}
+}
+
+func TestReviewFindingsRejectAnotherManualAgent(t *testing.T) {
+	fx := &stateExec{}
+	h := newHarness(t, fx)
+	_, dev := h.inReview("PROJ-17")
+	for term := range h.fx.spaceOf {
+		h.fx.kill(term)
+	}
+	fx.manual = map[string][]string{dev.Worktree: {"t9"}}
+	fx.state = agents.State{Live: true, Space: "manual", Foreground: "codex"}
+	err := h.w.ApplyPRs(h.ctx, h.taskID("PROJ-17"), []PRFact{autoReview("abc1234", 1)})
+	if err == nil || len(h.sent("t9")) != 0 || len(h.requests("PROJ-17")) == 0 {
+		t.Fatalf("unverified agent: %v, sent %v", err, h.fx.sent)
 	}
 }
 

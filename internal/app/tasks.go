@@ -301,10 +301,30 @@ func (a *App) CheckPromote(ctx context.Context, taskRef string, n int, suffix, r
 
 // Resolve closes an inbox request: either "handled" or an answer.
 func (a *App) Resolve(ctx context.Context, id int64, answer string) (TaskView, error) {
+	return a.resolve(ctx, id, answer, "")
+}
+
+func (a *App) Answer(ctx context.Context, project string, id int64, answer string) error {
+	if strings.TrimSpace(project) == "" || strings.TrimSpace(answer) == "" {
+		return usage("answer requires --project and a non-empty --answer")
+	}
+	_, err := a.resolve(ctx, id, answer, project)
+	return err
+}
+
+func (a *App) resolve(ctx context.Context, id int64, answer, project string) (TaskView, error) {
 	var out TaskView
-	deliverTo, decision := "", false
+	var deliverTo string
 	var decided *moved
-	err := a.store.Write(ctx, func(tx *store.Tx) error {
+	if err := ctx.Err(); err != nil {
+		return out, err
+	}
+	// BeginTx binds rollback to its context. Once Send succeeds, caller cancellation
+	// must not undo the answer and allow another delivery.
+	err := a.store.Write(context.WithoutCancel(ctx), func(tx *store.Tx) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		r, err := tx.RequestByID(id)
 		if err != nil {
 			return err
@@ -313,18 +333,26 @@ func (a *App) Resolve(ctx context.Context, id int64, answer string) (TaskView, e
 		if err != nil {
 			return err
 		}
+		if project != "" {
+			if !strings.EqualFold(t.Project, project) {
+				return usage("request %d does not belong to project %q", id, project)
+			}
+			if r.Kind != model.ReqQuestion {
+				return usage("request %d is not an agent question", id)
+			}
+		}
+		if r.Kind == model.ReqQuestion && r.Status != "open" {
+			return usage("question %d is already closed", id)
+		}
 		if r.Status == "open" {
+			if r.Kind == model.ReqQuestion && answer == "" {
+				answer = i18n.T("ok")
+			}
 			if err := tx.AnswerRequest(id, answer); err != nil {
 				return err
 			}
 			if err := tx.AddEvent(t.ID, r.SubID, a.Actor, "request.answered", payload(map[string]any{"id": id, "answer": answer})); err != nil {
 				return err
-			}
-			// An agent's question: the answer goes to its terminal if the run is still going.
-			if r.Kind == model.ReqQuestion && r.RunID != nil {
-				if run, err := tx.RunByID(*r.RunID); err == nil && run.Status == model.RunRunning && run.Terminal != "" {
-					deliverTo = run.Terminal
-				}
 			}
 			// After the round limit my answer is what the agent does next: its stage starts with it.
 			// A request from before tq returned the subtask to the fixing stage has no run: it starts nothing.
@@ -340,7 +368,7 @@ func (a *App) Resolve(ctx context.Context, id int64, answer string) (TaskView, e
 				if st, _ := a.cfg.Routes[s.Route].Stage(s.Stage); s.Status == model.SubActive && st.Handler == model.HandlerAgent && s.Stage != run.Stage {
 					switch active, err := tx.ActiveRun(s.ID); {
 					case err == nil: // I told the agent in its tab too and the watcher took the session: it gets the decision
-						deliverTo, decision = active.Terminal, true
+						deliverTo = active.Terminal
 					case errors.Is(err, store.ErrNotFound):
 						decided = &moved{t.Key(), s.Suffix, s.Stage}
 					default:
@@ -361,8 +389,16 @@ func (a *App) Resolve(ctx context.Context, id int64, answer string) (TaskView, e
 				}
 			}
 		}
-		out, err = a.taskView(tx, t)
-		return err
+		if project == "" {
+			out, err = a.taskView(tx, t)
+			if err != nil {
+				return err
+			}
+		}
+		if r.Kind == model.ReqQuestion {
+			return a.sendAnswer(ctx, tx, t, r, answer)
+		}
+		return ctx.Err()
 	})
 	if err == nil && decided != nil {
 		var started RunStarted
@@ -372,15 +408,7 @@ func (a *App) Resolve(ctx context.Context, id int64, answer string) (TaskView, e
 		return out, err
 	}
 	if err == nil && deliverTo != "" && a.Runtime != nil && a.Runtime.Exec != nil {
-		text := answer
-		if text == "" {
-			text = i18n.T("ok")
-		}
-		if decision {
-			text = i18n.T("The human's decision: %s", text)
-		} else {
-			text = i18n.T("The human's answer to your question: %s", text)
-		}
+		text := i18n.T("The human's decision: %s", answer)
 		err = a.Runtime.Exec.Send(ctx, deliverTo, text)
 	}
 	return out, err

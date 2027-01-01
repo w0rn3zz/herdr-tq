@@ -117,7 +117,7 @@ CREATE TABLE runs (
   summary    TEXT NOT NULL DEFAULT '',
   started_at TEXT NOT NULL,
   ended_at   TEXT
-, project_dir TEXT NOT NULL DEFAULT '');
+, project_dir TEXT NOT NULL DEFAULT '', terminal_space TEXT NOT NULL DEFAULT '', terminal_label TEXT NOT NULL DEFAULT '');
 
 CREATE TABLE sqlite_sequence(name,seq);
 
