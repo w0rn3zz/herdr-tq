@@ -99,6 +99,7 @@ func init() {
 		"request %d is not an agent question":                                               "запрос %d не является вопросом агента",
 		"question %d is already closed":                                                     "вопрос %d уже закрыт",
 		"the original agent session for question %d is unavailable":                         "исходная сессия агента для вопроса %d недоступна",
+		"cannot verify the agent in terminal %s":                                            "не удалось подтвердить агента в терминале %s",
 		"cannot verify the terminal for question %d: %w":                                    "не удалось проверить терминал для вопроса %d: %w",
 		"could not send the answer to question %d: %w":                                      "не удалось отправить ответ на вопрос %d: %w",
 		"The human's answer to your question #%d: %s":                                       "Ответ человека на твой вопрос №%d: %s",

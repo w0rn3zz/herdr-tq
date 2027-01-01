@@ -1,0 +1,2 @@
+ALTER TABLE runs ADD COLUMN terminal_space TEXT NOT NULL DEFAULT '';
+ALTER TABLE runs ADD COLUMN terminal_label TEXT NOT NULL DEFAULT '';

@@ -88,7 +88,10 @@ func (a *App) openSession(ctx context.Context, s store.Subtask) (store.Run, bool
 func (a *App) adopt(ctx context.Context, s store.Subtask, prev store.Run, by string) (int64, error) {
 	var id int64
 	err := a.store.Write(ctx, func(tx *store.Tx) error {
-		run, err := tx.InsertRun(store.Run{SubID: s.ID, Stage: s.Stage, Mode: model.RunTab, Agent: prev.Agent, Terminal: prev.Terminal, Session: prev.Session, ProjectDir: prev.ProjectDir})
+		run, err := tx.InsertRun(store.Run{
+			SubID: s.ID, Stage: s.Stage, Mode: model.RunTab, Agent: prev.Agent, ProjectDir: prev.ProjectDir,
+			Terminal: prev.Terminal, Session: prev.Session, Space: prev.Space, TQLabel: prev.TQLabel,
+		})
 		if err != nil {
 			return err
 		}
@@ -278,7 +281,7 @@ func (a *App) startAgent(ctx context.Context, taskRef, suffix string, mode start
 		if err := a.Runtime.Exec.Send(ctx, prev.Terminal, text+said); err != nil {
 			return fail(err)
 		}
-		h = agents.Handle{Terminal: prev.Terminal}
+		h = agents.Handle{Terminal: prev.Terminal, Space: prev.Space, TQLabel: prev.TQLabel}
 	} else {
 		// The whole brief goes as the first message so it is visible in the session; the file is a copy.
 		if h, session, err = a.openTab(ctx, t, s, st, folder, prev.Session, brief); err != nil {
@@ -602,18 +605,20 @@ func (a *App) openTab(ctx context.Context, t store.Task, s store.Subtask, st mod
 		}
 	}
 	argv, session := a.launchArgv(agent, t.Profile, rc, resume, st.Background, dirs...)
+	name := spaceName(t, s)
 	h, err := a.Runtime.Exec.Start(ctx, agents.Spec{
-		Name: spaceName(t, s), Space: s.Space, Tab: stageTitle(st), Folder: folder,
+		Name: name, Space: s.Space, Tab: stageTitle(st), Folder: folder,
 		Argv: argv, Task: task, Background: st.Background,
 	})
+	// A tab launch can fall back to hc run --bg, which uses the launch name as its tq label.
+	if h.Space == "" {
+		h.TQLabel = name
+	}
 	return h, session, err
 }
 
 func bindRun(tx *store.Tx, s store.Subtask, runID int64, h agents.Handle, session string) error {
-	if err := tx.SetRunTerminal(runID, h.Terminal); err != nil {
-		return err
-	}
-	if err := tx.SetRunSession(runID, session); err != nil {
+	if err := tx.BindRun(runID, h.Terminal, session, h.Space, h.TQLabel); err != nil {
 		return err
 	}
 	if h.Space != "" && h.Space != s.Space {

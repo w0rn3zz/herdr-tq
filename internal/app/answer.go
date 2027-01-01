@@ -45,12 +45,21 @@ func (a *App) sendAnswer(ctx context.Context, tx *store.Tx, t store.Task, r stor
 	if !state.Live || !state.MatchesAgent(run.Agent) {
 		return unavailable
 	}
-	// Herdr.Start falls back to hc run --bg even for a tab when the app is closed.
-	if state.Space == "" {
+	switch {
+	case run.Space != "":
+		if state.Space != run.Space {
+			return unavailable
+		}
+	case run.TQLabel != "":
+		if state.Space != "" || state.TQLabel != run.TQLabel {
+			return unavailable
+		}
+	// Runs created before terminal bindings were recorded only have the subtask identity.
+	case state.Space == "":
 		if !strings.HasPrefix(state.TQLabel, spacePrefix(t, s)) {
 			return unavailable
 		}
-	} else if run.Mode == model.RunBackground || state.Space != s.Space {
+	case run.Mode == model.RunBackground || state.Space != s.Space:
 		return unavailable
 	}
 	if err := ctx.Err(); err != nil {

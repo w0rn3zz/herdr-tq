@@ -237,11 +237,18 @@ func (a *App) resumeAuthor(ctx context.Context, w wake) error {
 	}
 	// The author's session was opened by hand (tq does not know the tab): wake it instead of starting a copy.
 	if term := a.untrackedAgent(ctx, s); term != "" {
+		state, err := a.Runtime.Exec.State(ctx, term)
+		if err != nil {
+			return a.failStart(ctx, t, s, run.ID, err)
+		}
+		if !state.Live || !state.MatchesAgent(run.Agent) || state.Space == "" {
+			return a.failStart(ctx, t, s, run.ID, i18n.Errorf("cannot verify the agent in terminal %s", term))
+		}
 		if err := a.Runtime.Exec.Send(ctx, term, w.text); err != nil {
 			return a.failStart(ctx, t, s, run.ID, err)
 		}
 		return a.store.Write(ctx, func(tx *store.Tx) error {
-			if err := bindRun(tx, s, run.ID, agents.Handle{Terminal: term}, prev.Session); err != nil {
+			if err := bindRun(tx, s, run.ID, agents.Handle{Terminal: term, Space: state.Space}, prev.Session); err != nil {
 				return err
 			}
 			if err := closeAll(tx, t, s, w.reasons); err != nil {

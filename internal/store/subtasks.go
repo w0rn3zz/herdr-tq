@@ -227,6 +227,8 @@ type Run struct {
 	Mode       model.RunMode
 	Agent      string
 	Terminal   string
+	Space      string
+	TQLabel    string
 	Status     model.RunStatus
 	Outcome    model.Outcome
 	Summary    string
@@ -236,13 +238,13 @@ type Run struct {
 	ProjectDir string
 }
 
-const runCols = `id, sub_id, stage, mode, agent, terminal, status, outcome, summary, started_at, session, ended_at, project_dir`
+const runCols = `id, sub_id, stage, mode, agent, terminal, status, outcome, summary, started_at, session, ended_at, project_dir, terminal_space, terminal_label`
 
 func scanRun(row interface{ Scan(...any) error }) (Run, error) {
 	var r Run
 	var started string
 	var ended sql.NullString
-	err := row.Scan(&r.ID, &r.SubID, &r.Stage, &r.Mode, &r.Agent, &r.Terminal, &r.Status, &r.Outcome, &r.Summary, &started, &r.Session, &ended, &r.ProjectDir)
+	err := row.Scan(&r.ID, &r.SubID, &r.Stage, &r.Mode, &r.Agent, &r.Terminal, &r.Status, &r.Outcome, &r.Summary, &started, &r.Session, &ended, &r.ProjectDir, &r.Space, &r.TQLabel)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, ErrNotFound
 	}
@@ -251,8 +253,9 @@ func scanRun(row interface{ Scan(...any) error }) (Run, error) {
 }
 
 func (t *Tx) InsertRun(r Run) (Run, error) {
-	res, err := t.exec(`INSERT INTO runs (sub_id, stage, mode, agent, terminal, status, started_at, session, project_dir) VALUES (?, ?, ?, ?, ?, 'running', ?, ?, ?)`,
-		r.SubID, r.Stage, r.Mode, r.Agent, r.Terminal, fmtTime(t.now), r.Session, r.ProjectDir)
+	res, err := t.exec(`INSERT INTO runs (sub_id, stage, mode, agent, terminal, status, started_at, session, project_dir, terminal_space, terminal_label)
+		VALUES (?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?)`,
+		r.SubID, r.Stage, r.Mode, r.Agent, r.Terminal, fmtTime(t.now), r.Session, r.ProjectDir, r.Space, r.TQLabel)
 	if err != nil {
 		return r, err
 	}
@@ -308,8 +311,9 @@ func (t *Tx) OwnsTerminal(run Run) (bool, error) {
 	return owned, err
 }
 
-func (t *Tx) SetRunTerminal(id int64, terminal string) error {
-	_, err := t.exec(`UPDATE runs SET terminal = ? WHERE id = ?`, terminal, id)
+func (t *Tx) BindRun(id int64, terminal, session, space, label string) error {
+	_, err := t.exec(`UPDATE runs SET terminal = ?, session = ?, terminal_space = ?, terminal_label = ? WHERE id = ?`,
+		terminal, session, space, label, id)
 	return err
 }
 
@@ -423,11 +427,6 @@ func (t *Tx) SubRuns(subID int64) ([]Run, error) {
 		out = append(out, r)
 	}
 	return out, rows.Err()
-}
-
-func (t *Tx) SetRunSession(id int64, session string) error {
-	_, err := t.exec(`UPDATE runs SET session = ? WHERE id = ?`, session, id)
-	return err
 }
 
 // CountRounds counts "changes" runs of the stage since my last decision on the round limit: the run its request

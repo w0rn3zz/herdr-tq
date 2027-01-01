@@ -26,6 +26,7 @@ type Spec struct {
 }
 
 type Handle struct {
+	TQLabel  string `json:"-"`
 	Terminal string
 	Space    string
 }

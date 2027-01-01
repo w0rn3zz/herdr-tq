@@ -406,7 +406,10 @@ func (a *App) wakeAuthor(tx *store.Tx, t store.Task, s store.Subtask, live map[s
 		return w, nil // the agent is working anyway, just tell it
 	}
 	// A new run in the same terminal: through it the agent asks and reports.
-	woken, err := tx.InsertRun(store.Run{SubID: s.ID, Stage: s.Stage, Mode: model.RunTab, Agent: run.Agent, Terminal: run.Terminal, Session: run.Session})
+	woken, err := tx.InsertRun(store.Run{
+		SubID: s.ID, Stage: s.Stage, Mode: model.RunTab, Agent: run.Agent,
+		Terminal: run.Terminal, Session: run.Session, Space: run.Space, TQLabel: run.TQLabel,
+	})
 	if err != nil {
 		return wake{}, err
 	}

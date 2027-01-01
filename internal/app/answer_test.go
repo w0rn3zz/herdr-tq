@@ -83,14 +83,14 @@ func TestAnswerUnavailable(t *testing.T) {
 			case "shared terminal":
 				other := h.inDev("PROJ-8", SubSpec{}).start()
 				if err := h.a.store.Write(h.ctx, func(tx *store.Tx) error {
-					return tx.SetRunTerminal(other.Run, g.Terminal)
+					return tx.BindRun(other.Run, g.Terminal, "", "", "")
 				}); err != nil {
 					t.Fatal(err)
 				}
 			default:
 				if err := h.a.store.Write(h.ctx, func(tx *store.Tx) error {
 					if reason == "no terminal" {
-						return tx.SetRunTerminal(g.Run, "")
+						return tx.BindRun(g.Run, "", "", "", "")
 					}
 					run, err := tx.RunByID(g.Run)
 					if err != nil {
@@ -219,5 +219,44 @@ func TestAnswerCancellation(t *testing.T) {
 			}
 			checkAnswerEvent(t, h, id)
 		})
+	}
+}
+
+type noSpaceExec struct{ stateExec }
+
+func (e *noSpaceExec) Start(ctx context.Context, spec agents.Spec) (agents.Handle, error) {
+	h, err := e.fakeExec.Start(ctx, spec)
+	h.Space = ""
+	e.state = agents.State{Live: true, TQLabel: spec.Name, Foreground: strings.ToLower(agents.Name(spec.Argv))}
+	return h, err
+}
+
+func TestAnswerAfterTicketChange(t *testing.T) {
+	fx := &noSpaceExec{}
+	h := newHarness(t, fx)
+	s := h.sub("PROJ-7", SubSpec{})
+	s.move("Research")
+	must(h.a.ChangeProject(h.ctx, "new", "", "Demo"))(t)
+	must(h.a.MoveProject(h.ctx, "PROJ-7", "demo"))(t)
+	g := s.start()
+	id := g.ask("Port?")
+	doc := h.doc("PROJ-7")
+	doc.Ticket = "PROJ-8"
+	h.edit("PROJ-7", doc)
+	original := fx.state.TQLabel
+	fx.state.TQLabel = strings.Replace(original, "PROJ-7", "PROJ-8", 1)
+	if err := h.a.Answer(h.ctx, "demo", id, "80"); err == nil || len(h.sent(g.Terminal)) != 0 {
+		t.Fatal("accepted the new ticket's label")
+	}
+	fx.state.TQLabel = original
+	if err := h.a.Answer(h.ctx, "demo", id, "443"); err != nil {
+		t.Fatal(err)
+	}
+	if rep := g.report("success", "ready"); rep.Terminal != g.Terminal || rep.To != "Dev" {
+		t.Fatalf("expected to continue in %s, got %+v", g.Terminal, rep)
+	}
+	must(h.a.Resolve(h.ctx, g.ask("Host?"), "example.com"))(t)
+	if len(h.sent(g.Terminal)) != 3 {
+		t.Fatal(h.fx.sent)
 	}
 }
