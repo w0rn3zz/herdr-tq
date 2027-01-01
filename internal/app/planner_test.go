@@ -58,13 +58,14 @@ func TestTaskSessionReusedAndStopped(t *testing.T) {
 		t.Fatalf("closed planner still linked to tab %q or space %q", card.SessionTab, card.SessionSpace)
 	}
 
-	fx.dead[first.Terminal] = true
+	current := must(a.StartPlanner(ctx, "PROJ-20"))(t)
+	fx.dead[current.Terminal] = true
 	next := must(a.StartPlanner(ctx, "PROJ-20"))(t)
-	if next.Reused {
+	if next.Reused || next.Terminal == current.Terminal {
 		t.Fatalf("a closed session is not reused: %+v", next)
 	}
 	fx.spaceOf[next.Terminal] = "foreign"
-	if again := must(a.StartPlanner(ctx, "PROJ-20"))(t); again.Reused {
+	if again := must(a.StartPlanner(ctx, "PROJ-20"))(t); again.Reused || again.Terminal == next.Terminal {
 		t.Fatalf("a foreign tab took the terminal address, so it is no longer the task session: %+v", again)
 	}
 }
