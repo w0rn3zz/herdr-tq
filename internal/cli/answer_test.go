@@ -97,6 +97,24 @@ esac`
 	if err != nil || !strings.Contains(string(sent), "#"+id+": 443") || !strings.Contains(string(sent), "#"+boardID+": example.com") {
 		t.Fatalf("sent: %s, %v", sent, err)
 	}
+	if _, err := db.Exec(`UPDATE runs SET agent = ? WHERE id = 1`, "/opt/bin/gemini --quiet"); err != nil {
+		t.Fatal(err)
+	}
+	customID := fmt.Sprint(ask("Protocol?"))
+	for _, foreground := range []string{"codex", ""} {
+		writeHC(strings.Replace(script, "codex", foreground, 1))
+		if out, code := run(t, "answer", customID, "--project", "demo", "--answer", "https"); code == 0 {
+			t.Fatalf("accepted foreground %q: %s", foreground, out)
+		}
+		if after, err := os.ReadFile(filepath.Join(dir, "sent")); err != nil || string(after) != string(sent) {
+			t.Fatalf("sent to unverified foreground %q: %s, %v", foreground, after, err)
+		}
+	}
+	writeHC(strings.Replace(script, "codex", "gemini", 1))
+	mustRun(t, "answer", customID, "--project", "demo", "--answer", "https")
+	if after, err := os.ReadFile(filepath.Join(dir, "sent")); err != nil || !strings.Contains(string(after), "#"+customID+": https") {
+		t.Fatalf("missing answer for gemini: %s, %v", after, err)
+	}
 	mustRun(t, "resolve", comments)
 	if v := show(t, "PROJ-1"); len(v.Requests) != 0 || v.Subtasks[0].Stage != "Dev" {
 		t.Fatalf("after resolve: %+v", v)

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -191,6 +192,31 @@ func parseState(out []byte) (State, error) {
 
 func run(ctx context.Context, name string, args ...string) ([]byte, error) {
 	return xexec.Run(ctx, "", name, args...)
+}
+
+func (s State) MatchesAgent(command string) bool {
+	argv := strings.Fields(command)
+	if len(argv) == 0 || s.Foreground == "" || shells[strings.ToLower(s.Foreground)] {
+		return false
+	}
+	var expected string
+	// A wrapper may name the agent before its flags. Option values are not executables.
+	for _, arg := range argv {
+		if strings.HasPrefix(arg, "-") {
+			break
+		}
+		switch name := filepath.Base(arg); name {
+		case "claude", "codex", "opencode":
+			if expected != "" && expected != name {
+				return false
+			}
+			expected = name
+		}
+	}
+	if expected == "" {
+		expected = filepath.Base(argv[0])
+	}
+	return strings.EqualFold(s.Foreground, expected)
 }
 
 // Uses reports whether argv runs agent name (claude, codex), also via a wrapper like `<wrapper> claude`.

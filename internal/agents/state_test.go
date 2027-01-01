@@ -28,3 +28,27 @@ func TestMissingDiagnostic(t *testing.T) {
 		}
 	}
 }
+
+func TestMatchesAgent(t *testing.T) {
+	for _, tc := range []struct {
+		command, foreground string
+		want                bool
+	}{
+		{"gemini", "gemini", true},
+		{"gemini", "codex", false},
+		{"gemini", "", false},
+		{"", "gemini", false},
+		{"sh -c gemini", "sh", false},
+		{"/opt/bin/gemini --model codex", "gemini", true},
+		{"/opt/bin/gemini --model codex", "codex", false},
+		{"wrapper ai /opt/bin/claude --quiet", "claude", true},
+		{"wrapper ai /opt/bin/claude --quiet", "wrapper", false},
+		{"codex --model claude", "claude", false},
+		{"wrapper claude codex", "claude", false},
+	} {
+		st := State{Foreground: tc.foreground}
+		if got := st.MatchesAgent(tc.command); got != tc.want {
+			t.Errorf("command %q, foreground %q: got %t, want %t", tc.command, tc.foreground, got, tc.want)
+		}
+	}
+}

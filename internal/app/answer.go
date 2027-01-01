@@ -5,7 +5,6 @@ import (
 	"strings"
 	"time"
 
-	"go.asvdev.tech/herdr-tq/internal/agents"
 	"go.asvdev.tech/herdr-tq/internal/i18n"
 	"go.asvdev.tech/herdr-tq/internal/model"
 	"go.asvdev.tech/herdr-tq/internal/store"
@@ -43,7 +42,7 @@ func (a *App) sendAnswer(ctx context.Context, tx *store.Tx, t store.Task, r stor
 	if err != nil {
 		return i18n.Errorf("cannot verify the terminal for question %d: %w", r.ID, err)
 	}
-	if !state.Live {
+	if !state.Live || !state.MatchesAgent(run.Agent) {
 		return unavailable
 	}
 	// Herdr.Start falls back to hc run --bg even for a tab when the app is closed.
@@ -53,12 +52,6 @@ func (a *App) sendAnswer(ctx context.Context, tx *store.Tx, t store.Task, r stor
 		}
 	} else if run.Mode == model.RunBackground || state.Space != s.Space {
 		return unavailable
-	}
-	argv := strings.Fields(run.Agent)
-	for _, name := range []string{"codex", "claude", "opencode"} {
-		if agents.Uses(argv, name) && !strings.EqualFold(state.Foreground, name) {
-			return unavailable
-		}
 	}
 	text := i18n.T("The human's answer to your question #%d: %s", r.ID, answer)
 	if err := a.Runtime.Exec.Send(ctx, run.Terminal, text); err != nil {
