@@ -78,6 +78,8 @@ var commands = []command{
 	{group: groupTasks, name: "list", flags: []string{"all", "archived", "project P", "no-project", "label NAME"}, help: "repeat --label to require all selected labels"},
 	{group: groupTasks, name: "show", args: "<task>", min: 1},
 	{group: groupTasks, name: "board", flags: []string{"all", "archived"}, help: "everything for the board as one JSON"},
+	{group: groupTasks, name: "dep add", args: "<task> <predecessor>", min: 2, help: "require the predecessor to be done before starting the task"},
+	{group: groupTasks, name: "dep remove", args: "<task> <predecessor>", min: 2, help: "remove a task dependency"},
 	{group: groupTasks, name: "start", args: "<task>", min: 1},
 	{group: groupTasks, name: "pause", args: "<task>", min: 1, flags: []string{"until YYYY-MM-DD|Nd", "reason R"}},
 	{group: groupTasks, name: "unpause", args: "<task>", min: 1},
@@ -141,7 +143,7 @@ var commands = []command{
 }
 
 // groups are the two-word commands: "sub add", "check done", "link pr".
-var groups = []string{"project", "queue", "label", "sub", "check", "link", "worktree", "dir", "adapter"}
+var groups = []string{"project", "queue", "label", "dep", "sub", "check", "link", "worktree", "dir", "adapter"}
 
 // names are how the command is typed: "check done|undo" is "check done" and "check undo".
 func (c command) names() []string {

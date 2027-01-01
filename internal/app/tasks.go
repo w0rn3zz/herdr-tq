@@ -134,12 +134,15 @@ func (a *App) mutateTask(ctx context.Context, taskRef string, fn func(tx *store.
 }
 
 func (a *App) StartTask(ctx context.Context, taskRef string) (TaskView, error) {
-	v, err := a.mutateTask(ctx, taskRef, func(_ *store.Tx, t *store.Task, _ TaskView) (string, map[string]any, error) {
+	v, err := a.mutateTask(ctx, taskRef, func(_ *store.Tx, t *store.Task, v TaskView) (string, map[string]any, error) {
 		switch t.Status {
 		case model.TaskInProgress:
 			return "", nil, nil
 		case model.TaskDone:
 			return "", nil, usage("task %s is closed; run tq reopen first", t.Key())
+		}
+		if err := checkTaskStart(t.Key(), v.BlockedBy); err != nil {
+			return "", nil, err
 		}
 		t.Status = model.TaskInProgress
 		return "task.started", map[string]any{}, nil

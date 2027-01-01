@@ -283,6 +283,16 @@ func (a *App) moveTx(tx *store.Tx, t store.Task, s store.Subtask, target, reason
 		return out, err
 	}
 	out.Suffix, out.From, out.To, out.Violations, out.Effects = s.Suffix, s.Stage, res.Stage, res.Violations, res.Effects
+	startsTask := t.Status == model.TaskBacklog && model.StartsTask(route, out.From, out.To)
+	if startsTask {
+		_, blockedBy, err := tx.TaskPredecessors(t.ID)
+		if err != nil {
+			return out, err
+		}
+		if err := checkTaskStart(t.Key(), blockedBy); err != nil {
+			return out, err
+		}
+	}
 	if running && slices.Contains(res.Effects, model.EffectStopRun) {
 		// The agent tab stays open: it may hold context I need. The run no longer waits for a report.
 		if err := tx.FinishRun(run.ID, model.RunCancelled, model.OutcomeMoved, reason); err != nil {
@@ -302,7 +312,7 @@ func (a *App) moveTx(tx *store.Tx, t store.Task, s store.Subtask, target, reason
 	})); err != nil {
 		return out, err
 	}
-	if t.Status == model.TaskBacklog && model.StartsTask(route, out.From, out.To) {
+	if startsTask {
 		t.Status = model.TaskInProgress
 		if err := tx.UpdateTask(t); err != nil {
 			return out, err

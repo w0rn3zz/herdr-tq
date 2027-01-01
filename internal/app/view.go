@@ -76,6 +76,8 @@ type CheckView struct {
 }
 
 type TaskView struct {
+	Predecessors   []string         `json:"predecessors"`
+	BlockedBy      []string         `json:"blocked_by"`
 	Tags           []store.Tag      `json:"tags"`
 	Project        string           `json:"project,omitempty"`
 	AgentsLeftOpen bool             `json:"agents_left_open,omitempty"` // a closed subtask still has an agent open
@@ -168,6 +170,10 @@ func (a *App) taskView(tx *store.Tx, t store.Task) (TaskView, error) {
 		Key:  t.Key(), LocalKey: t.LocalKey, StatusTitle: t.Status.Title(), Ticket: t.Ticket, Title: t.Title, Project: t.Project, Profile: t.Profile, Status: t.Status, Archived: t.Archived,
 		PausedUntil: t.PausedUntil, PauseReason: t.PauseReason, LastActivity: t.LastActivity, TicketStatus: t.TicketStatus,
 		Subtasks: []SubView{}, Checklist: []CheckView{}, Requests: requests, LoosePRs: []store.PR{},
+	}
+	v.Predecessors, v.BlockedBy, err = tx.TaskPredecessors(t.ID)
+	if err != nil {
+		return TaskView{}, err
 	}
 	if v.Requests == nil {
 		v.Requests = []store.Request{}

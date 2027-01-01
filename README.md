@@ -72,6 +72,21 @@ Click Planner or a subtask suffix to select its Space. A single subtask still ha
 when the Planner is closed. In a narrow sidebar, hover over a key for the full title.
 Grouping only changes the list. It leaves Spaces, tabs and worktrees in place.
 
+### Task dependencies
+
+Run `tq dep add TASK-2 TASK-1` to make TASK-2 wait for TASK-1. Repeat with another
+predecessor to require both. Use `tq dep remove TASK-2 TASK-1` to drop that link.
+tq rejects self-references and cycles.
+
+While any predecessor is open, `tq start TASK-2` and subtask moves that would start
+TASK-2 fail, even with `--reason`. Closing the last predecessor or removing the last
+blocker leaves TASK-2 in the backlog until you start it. Adding a dependency or reopening
+a predecessor leaves work already in progress running.
+
+`tq show TASK-2` and `tq list` read the current state directly. Their JSON output includes
+`predecessors` (all direct predecessor keys) and `blocked_by` (those whose status is
+not `done`). Subtask dependencies set with `--after` still use their own stage rules.
+
 ### Archive completed tasks
 
 In Tasks, click the archive icon in the Done header. Review the count, project and active filters

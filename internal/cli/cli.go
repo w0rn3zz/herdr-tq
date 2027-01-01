@@ -503,6 +503,11 @@ func (r *runner) dispatch(ctx context.Context, args []string) error {
 		return nil
 	case "show":
 		return r.task(r.app.Show(ctx, pos[0]))
+	case "dep add", "dep remove":
+		if len(pos) != 2 {
+			return usageErr("usage: %s", cmd.usage())
+		}
+		return r.task(r.app.SetTaskDependency(ctx, pos[0], pos[1], name == "dep add"))
 	case "start":
 		return r.task(r.app.StartTask(ctx, pos[0]))
 	case "pause":
