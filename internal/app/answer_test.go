@@ -1,0 +1,125 @@
+package app
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+
+	"go.asvdev.tech/herdr-tq/internal/model"
+	"go.asvdev.tech/herdr-tq/internal/store"
+)
+
+func projectQuestion(t *testing.T) (*harness, *agentH, int64) {
+	t.Helper()
+	h := newHarness(t)
+	s := h.inDev("PROJ-7", SubSpec{})
+	must(h.a.ChangeProject(h.ctx, "new", "", "Demo"))(t)
+	must(h.a.MoveProject(h.ctx, "PROJ-7", "demo"))(t)
+	g := s.start()
+	return h, g, g.ask("Which port?")
+}
+
+func TestAnswerRetry(t *testing.T) {
+	h, g, id := projectQuestion(t)
+	other := g.ask("Which host?")
+	h.fx.sendErr = errors.New("send failed")
+	if err := h.a.Answer(h.ctx, "demo", id, "80"); !errors.Is(err, h.fx.sendErr) {
+		t.Fatalf("send error: %v", err)
+	}
+	if _, err := h.a.Resolve(h.ctx, id, "80"); !errors.Is(err, h.fx.sendErr) {
+		t.Fatalf("board error: %v", err)
+	}
+	if v := h.show("PROJ-7"); len(v.Requests) != 2 {
+		t.Fatalf("lost a question: %+v", v.Requests)
+	}
+	h.fx.sendErr = nil
+	if err := h.a.Answer(h.ctx, "demo", id, "443"); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.a.Answer(h.ctx, "demo", id, "8080"); err == nil {
+		t.Fatal("accepted a second answer")
+	}
+	v := h.show("PROJ-7")
+	if len(v.Requests) != 1 || v.Requests[0].ID != other || v.Subtasks[0].Stage != "Dev" || len(h.fx.started) != 1 {
+		t.Fatalf("unexpected changes: %+v", v)
+	}
+	if sent := h.sent(g.Terminal); len(sent) != 1 || !strings.Contains(sent[0], fmt.Sprintf("#%d: 443", id)) {
+		t.Fatalf("messages: %v", sent)
+	}
+	count := 0
+	for _, event := range must(h.a.Log(h.ctx, "PROJ-7", 50))(t) {
+		if event.Type == "request.answered" {
+			count++
+			if event.Payload != fmt.Sprintf(`{"answer":"443","id":%d}`, id) {
+				t.Fatal(event.Payload)
+			}
+		}
+	}
+	if count != 1 {
+		t.Fatalf("answer events: %d", count)
+	}
+}
+
+func TestAnswerUnavailable(t *testing.T) {
+	for _, reason := range []string{"gone", "exited", "another space", "no terminal", "replaced run", "shared terminal"} {
+		t.Run(reason, func(t *testing.T) {
+			h, g, id := projectQuestion(t)
+			switch reason {
+			case "gone":
+				h.fx.kill(g.Terminal)
+			case "exited":
+				h.fx.dead = map[string]bool{g.Terminal: true}
+			case "another space":
+				h.fx.spaceOf[g.Terminal] = "other"
+			case "shared terminal":
+				other := h.inDev("PROJ-8", SubSpec{}).start()
+				if err := h.a.store.Write(h.ctx, func(tx *store.Tx) error {
+					return tx.SetRunTerminal(other.Run, g.Terminal)
+				}); err != nil {
+					t.Fatal(err)
+				}
+			default:
+				if err := h.a.store.Write(h.ctx, func(tx *store.Tx) error {
+					if reason == "no terminal" {
+						return tx.SetRunTerminal(g.Run, "")
+					}
+					run, err := tx.RunByID(g.Run)
+					if err != nil {
+						return err
+					}
+					if err := tx.FinishRun(g.Run, model.RunLost, "", ""); err != nil {
+						return err
+					}
+					_, err = tx.InsertRun(run)
+					return err
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := h.a.Answer(h.ctx, "demo", id, "80"); err == nil || len(h.fx.sent) != 0 || len(h.show("PROJ-7").Requests) != 1 {
+				t.Fatalf("answer: %v, sent: %v", err, h.fx.sent)
+			}
+		})
+	}
+}
+
+func TestAnswerConcurrent(t *testing.T) {
+	h, g, id := projectQuestion(t)
+	start := make(chan struct{})
+	done := make(chan error, 2)
+	go func() {
+		<-start
+		done <- h.a.Answer(h.ctx, "demo", id, "80")
+	}()
+	go func() {
+		<-start
+		_, err := h.a.Resolve(h.ctx, id, "443")
+		done <- err
+	}()
+	close(start)
+	a, b := <-done, <-done
+	if (a == nil) == (b == nil) || len(h.sent(g.Terminal)) != 1 || len(h.show("PROJ-7").Requests) != 0 {
+		t.Fatalf("results: %v, %v, sent: %v", a, b, h.fx.sent)
+	}
+}

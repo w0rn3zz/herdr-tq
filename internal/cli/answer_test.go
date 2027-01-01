@@ -1,0 +1,91 @@
+package cli
+
+import (
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"go.asvdev.tech/herdr-tq/internal/agents"
+)
+
+func TestAnswerCLI(t *testing.T) {
+	dir := setup(t)
+	mustRun(t, "project", "new", "Demo")
+	mustRun(t, "project", "new", "Other")
+	mustRun(t, "new", "API", "--ticket", "PROJ-1", "--project", "demo")
+	mustRun(t, "sub", "add", "PROJ-1", "a", "API", "--repo", clone(t))
+	mustRun(t, "move", "PROJ-1/a", "Dev")
+	addRequest(t, dir, "PROJ-1", "a")
+	comments := fmt.Sprint(show(t, "PROJ-1").Requests[0].ID)
+	db, err := sql.Open("sqlite", filepath.Join(dir, "tq.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	_, err = db.Exec(`INSERT INTO runs (sub_id, stage, mode, agent, terminal, status, started_at)
+		SELECT id, stage, 'background', 'codex', 't7', 'running', '2026-12-03T10:00:00Z' FROM subtasks`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var q struct{ Request int64 }
+	if err := json.Unmarshal([]byte(mustRun(t, "ask", "Port?", "--run", "1", "--json")), &q); err != nil {
+		t.Fatal(err)
+	}
+	id := fmt.Sprint(q.Request)
+	for _, args := range [][]string{
+		{id, "--answer", "80"},
+		{id, comments, "--project", "demo", "--answer", "80"},
+		{id, "--project", "demo", "--answer", " "},
+		{id, "--project", "other", "--answer", "80"},
+		{comments, "--project", "demo", "--answer", "80"},
+	} {
+		if out, code := run(t, append([]string{"answer", "--json"}, args...)...); code != 2 || !strings.Contains(out, `"error"`) {
+			t.Fatalf("%v: %s", args, out)
+		}
+	}
+	if v := show(t, "PROJ-1"); len(v.Requests) != 2 {
+		t.Fatal(v.Requests)
+	}
+	old := newExec
+	newExec = func() agents.Executor { return agents.Herdr{} }
+	t.Cleanup(func() { newExec = old })
+	t.Setenv("PATH", dir)
+	script := `#!/bin/sh
+[ "$2" = t7 ] || exit 1
+case "$1" in
+get) echo '{"state":"live","foreground":{"name":"codex"},"labels":{"tq":"PROJ-1-a · API"}}' ;;
+send) echo "$3" >> "$TQ_HOME/sent" ;;
+*) exit 1 ;;
+esac`
+	writeHC := func(body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, "hc"), []byte(body), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeHC(strings.Replace(script, "PROJ-1-a", "PROJ-1-b", 1))
+	if out, code := run(t, "answer", id, "--project", "demo", "--answer", "80"); code == 0 {
+		t.Fatalf("answered another terminal: %s", out)
+	}
+	writeHC(script)
+	out := mustRun(t, "answer", id, "--project", "demo", "--answer", "443", "--json")
+	var receipt struct {
+		Request int64
+		Sent    bool
+	}
+	if json.Unmarshal([]byte(out), &receipt) != nil || !receipt.Sent || receipt.Request != q.Request {
+		t.Fatal(out)
+	}
+	sent, err := os.ReadFile(filepath.Join(dir, "sent"))
+	if err != nil || !strings.Contains(string(sent), "#"+id+": 443") {
+		t.Fatalf("sent: %s, %v", sent, err)
+	}
+	mustRun(t, "resolve", comments)
+	if v := show(t, "PROJ-1"); len(v.Requests) != 0 || v.Subtasks[0].Stage != "Dev" {
+		t.Fatalf("after resolve: %+v", v)
+	}
+}

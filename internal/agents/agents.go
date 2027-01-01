@@ -38,6 +38,7 @@ const (
 )
 
 type State struct {
+	TQLabel    string
 	Turn       int
 	Foreground string
 	Live       bool
@@ -178,7 +179,7 @@ func parseState(out []byte) (State, error) {
 	}
 	// The agent has answered and the shell is in the foreground again: the agent exited, the tab stayed.
 	exited := g.Turn > 0 && shells[g.Foreground.Name]
-	st := State{Turn: g.Turn, Foreground: g.Foreground.Name, Live: g.State == "live" && !exited, Space: g.Labels["herdr.space"]}
+	st := State{Turn: g.Turn, Foreground: g.Foreground.Name, Live: g.State == "live" && !exited, Space: g.Labels["herdr.space"], TQLabel: g.Labels["tq"]}
 	if g.StatusMS > 0 {
 		st.Since = time.UnixMilli(g.StatusMS)
 	}

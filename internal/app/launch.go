@@ -496,9 +496,13 @@ func (a *App) launchArgv(argv []string, profile, rcName, resume string, backgrou
 	return withRegistry(argv), session
 }
 
-// spaceName: one workspace per subtask, named by key and title start; its tabs are per stage.
+// Titles can change while the background terminal still carries its original label.
+func spacePrefix(t store.Task, s store.Subtask) string {
+	return t.Key() + "-" + s.Suffix + " · "
+}
+
 func spaceName(t store.Task, s store.Subtask) string {
-	return fmt.Sprintf("%s-%s · %s", t.Key(), s.Suffix, shorten(s.Title, spaceTitle))
+	return spacePrefix(t, s) + shorten(s.Title, spaceTitle)
 }
 
 func shorten(s string, n int) string {

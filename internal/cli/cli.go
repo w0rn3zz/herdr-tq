@@ -651,10 +651,24 @@ func (r *runner) dispatch(ctx context.Context, args []string) error {
 	case "link pr":
 		cwd, _ := os.Getwd()
 		return r.task(r.app.LinkPR(ctx, *runID, cwd, pos[0]))
-	case "resolve":
+	case "answer", "resolve":
+		if name == "answer" && len(pos) != 1 {
+			return usageErr("usage: %s", cmd.usage())
+		}
 		id, err := strconv.ParseInt(pos[0], 10, 64)
 		if err != nil {
 			return usageErr("request id: %s", pos[0])
+		}
+		if name == "answer" {
+			if err := r.app.Answer(ctx, *project, id, *answer); err != nil {
+				return err
+			}
+			if r.json {
+				r.print(map[string]any{"request": id, "sent": true})
+			} else {
+				fmt.Fprintln(r.out, i18n.T("answer sent for question %d", id))
+			}
+			return nil
 		}
 		return r.task(r.app.Resolve(ctx, id, *answer))
 	case "sub update":

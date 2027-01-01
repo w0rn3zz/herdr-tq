@@ -300,6 +300,14 @@ func (t *Tx) ReviveRun(id int64) error {
 	return err
 }
 
+func (t *Tx) OwnsTerminal(run Run) (bool, error) {
+	var owned bool
+	err := t.queryRow(`SELECT NOT EXISTS (
+		SELECT 1 FROM runs WHERE terminal = ? AND id != ? AND (id > ? OR status = 'running')
+	)`, run.Terminal, run.ID, run.ID).Scan(&owned)
+	return owned, err
+}
+
 func (t *Tx) SetRunTerminal(id int64, terminal string) error {
 	_, err := t.exec(`UPDATE runs SET terminal = ? WHERE id = ?`, terminal, id)
 	return err
