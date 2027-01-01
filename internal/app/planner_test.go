@@ -58,14 +58,55 @@ func TestTaskSessionReusedAndStopped(t *testing.T) {
 		t.Fatalf("closed planner still linked to tab %q or space %q", card.SessionTab, card.SessionSpace)
 	}
 
-	fx.dead[first.Terminal] = true
+	current := must(a.StartPlanner(ctx, "PROJ-20"))(t)
+	fx.dead[current.Terminal] = true
 	next := must(a.StartPlanner(ctx, "PROJ-20"))(t)
-	if next.Reused {
+	if next.Reused || next.Terminal == current.Terminal {
 		t.Fatalf("a closed session is not reused: %+v", next)
 	}
 	fx.spaceOf[next.Terminal] = "foreign"
-	if again := must(a.StartPlanner(ctx, "PROJ-20"))(t); again.Reused {
+	if again := must(a.StartPlanner(ctx, "PROJ-20"))(t); again.Reused || again.Terminal == next.Terminal {
 		t.Fatalf("a foreign tab took the terminal address, so it is no longer the task session: %+v", again)
+	}
+}
+
+func TestPlannerWithoutSavedSpace(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	ctx, a, fx := h.ctx, h.a, h.fx
+	const key = "PROJ-20"
+	must(a.NewTask(ctx, "X", key, ""))(t)
+	id := h.taskID(key)
+	first := must(a.StartPlanner(ctx, key))(t)
+	// Older Planner versions could fall back to hc run --bg without a Space.
+	must0(a.store.Write(ctx, func(tx *store.Tx) error {
+		return tx.SetTaskSession(id, first.Terminal, "")
+	}))(t)
+
+	checkBlocked := func() {
+		t.Helper()
+		if got, err := a.StartPlanner(ctx, key); err == nil || len(fx.started) != 1 {
+			t.Fatalf("unexpected launch: %+v, err=%v, starts=%d", got, err, len(fx.started))
+		}
+		must0(a.store.Read(ctx, func(tx *store.Tx) error {
+			task, err := tx.TaskByID(id)
+			if err == nil && (task.SessionTerminal != first.Terminal || task.SessionSpace != "") {
+				t.Errorf("session changed: %q, %q", task.SessionTerminal, task.SessionSpace)
+			}
+			return err
+		}))(t)
+	}
+	checkBlocked()
+	fx.spaceOf[first.Terminal] = ""
+	checkBlocked()
+	delete(fx.spaceOf, first.Terminal)
+	checkBlocked()
+
+	fx.spaceOf[first.Terminal] = ""
+	fx.dead = map[string]bool{first.Terminal: true}
+	next := must(a.StartPlanner(ctx, key))(t)
+	if next.Reused || next.Terminal == first.Terminal || len(fx.started) != 2 {
+		t.Fatalf("expected a new session after exit: %+v", next)
 	}
 }
 

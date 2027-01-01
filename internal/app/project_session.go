@@ -4,7 +4,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"syscall"
 
 	"go.asvdev.tech/herdr-tq/internal/agents"
 	"go.asvdev.tech/herdr-tq/internal/config"
@@ -20,17 +19,6 @@ type ProjectSession struct {
 	Reused   bool   `json:"reused"`
 }
 
-func (a *App) projectSessionLive(ctx context.Context, p store.Project) (bool, error) {
-	if p.SessionTerminal == "" || p.SessionSpace == "" {
-		return false, nil
-	}
-	st, err := a.Runtime.Exec.State(ctx, p.SessionTerminal)
-	if agents.TerminalMissing(err) {
-		return false, nil
-	}
-	return st.Live && st.Space == p.SessionSpace, err
-}
-
 func (a *App) StartProjectSession(ctx context.Context, key string) (ProjectSession, error) {
 	if a.Runtime == nil || a.Runtime.Exec == nil {
 		return ProjectSession{}, errNoRuntime
@@ -44,23 +32,16 @@ func (a *App) StartProjectSession(ctx context.Context, key string) (ProjectSessi
 	if err := a.store.Read(ctx, read); err != nil {
 		return ProjectSession{}, err
 	}
-	// Serialize CLI processes by canonical key without holding SQLite's writer lock during Herdr calls.
 	key = p.Key
-	if err := os.MkdirAll(a.Runtime.RunsDir, 0755); err != nil {
-		return ProjectSession{}, err
-	}
-	lock, err := os.OpenFile(filepath.Join(a.Runtime.RunsDir, "project-"+key+".lock"), os.O_CREATE|os.O_RDWR, 0600)
+	lock, err := a.lockSession("project-" + key)
 	if err != nil {
 		return ProjectSession{}, err
 	}
 	defer lock.Close()
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
-		return ProjectSession{}, err
-	}
 	if err := a.store.Read(ctx, read); err != nil {
 		return ProjectSession{}, err
 	}
-	if live, err := a.projectSessionLive(ctx, p); err != nil {
+	if live, err := a.sessionLive(ctx, p.SessionTerminal, p.SessionSpace); err != nil {
 		return ProjectSession{}, err
 	} else if live {
 		return ProjectSession{Project: key, Terminal: p.SessionTerminal, Space: p.SessionSpace, Reused: true}, nil

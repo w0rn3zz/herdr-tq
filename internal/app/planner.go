@@ -17,7 +17,7 @@ import (
 type PlannerStarted struct {
 	Task     string `json:"task"`
 	Terminal string `json:"terminal"`
-	Reused   bool   `json:"reused,omitempty"` // the session is already open; switch to it
+	Reused   bool   `json:"reused"` // the session is already open; switch to it
 }
 
 // plannerSkill is the task session skill, installed with tq (tq setup).
@@ -30,10 +30,23 @@ func (a *App) StartPlanner(ctx context.Context, taskRef string) (PlannerStarted,
 		return PlannerStarted{}, errNoRuntime
 	}
 	var t store.Task
+	if err := a.store.Read(ctx, func(tx *store.Tx) error {
+		var err error
+		t, err = tx.TaskByRef(taskRef)
+		return err
+	}); err != nil {
+		return PlannerStarted{}, err
+	}
+	lock, err := a.lockSession(fmt.Sprintf("planner-%d", t.ID))
+	if err != nil {
+		return PlannerStarted{}, err
+	}
+	defer lock.Close()
+
 	var v TaskView
 	if err := a.store.Read(ctx, func(tx *store.Tx) error {
 		var err error
-		if t, err = tx.TaskByRef(taskRef); err != nil {
+		if t, err = tx.TaskByID(t.ID); err != nil {
 			return err
 		}
 		v, err = a.taskView(tx, t)
@@ -41,8 +54,10 @@ func (a *App) StartPlanner(ctx context.Context, taskRef string) (PlannerStarted,
 	}); err != nil {
 		return PlannerStarted{}, err
 	}
-	if term := a.sessionTab(ctx, t); term != "" {
-		return PlannerStarted{Task: t.Key(), Terminal: term, Reused: true}, nil
+	if live, err := a.sessionLive(ctx, t.SessionTerminal, t.SessionSpace); err != nil {
+		return PlannerStarted{}, err
+	} else if live {
+		return PlannerStarted{Task: t.Key(), Terminal: t.SessionTerminal, Reused: true}, nil
 	}
 	var b strings.Builder
 	b.WriteString(i18n.T("Work by the skill %s. Task %s \"%s\": gather context, discuss the solution and plan with me, create subtasks.", a.skillRef(t.Profile, plannerSkill), t.Key(), t.Title) + "\n")
@@ -76,12 +91,15 @@ func (a *App) StartPlanner(ctx context.Context, taskRef string) (PlannerStarted,
 		}
 	}
 	h, err := a.Runtime.Exec.Start(ctx, agents.Spec{
-		Name: i18n.T("%s · task session", t.Key()), Folder: dir, Argv: argv, Task: b.String(),
+		Name: i18n.T("%s · task session", t.Key()), Folder: dir, Argv: argv, Task: b.String(), RequireSpace: true,
 	})
 	if err != nil {
 		return PlannerStarted{}, err
 	}
-	err = a.store.Write(ctx, func(tx *store.Tx) error {
+	if h.Terminal == "" || h.Space == "" {
+		return PlannerStarted{}, i18n.Errorf("Herdr did not return a terminal and Space ID")
+	}
+	err = a.store.Write(context.WithoutCancel(ctx), func(tx *store.Tx) error {
 		if err := tx.SetTaskSession(t.ID, h.Terminal, h.Space); err != nil {
 			return err
 		}
@@ -110,17 +128,11 @@ func (a *App) sessionDirs(ctx context.Context, profile string, subs []SubView) (
 	return dirs, trusted
 }
 
-// sessionTab is the open task session tab or empty. Terminal addresses get reused, so the session is
-// also recognized by its workspace.
 func (a *App) sessionTab(ctx context.Context, t store.Task) string {
-	if t.SessionTerminal == "" || t.SessionSpace == "" {
-		return ""
+	if live, _ := a.sessionLive(ctx, t.SessionTerminal, t.SessionSpace); live {
+		return t.SessionTerminal
 	}
-	st, err := a.Runtime.Exec.State(ctx, t.SessionTerminal)
-	if err != nil || !st.Live || st.Space != t.SessionSpace {
-		return ""
-	}
-	return t.SessionTerminal
+	return ""
 }
 
 // StoppedTask is what "Close agent" did for a task.

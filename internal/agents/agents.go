@@ -170,6 +170,9 @@ func parseState(out []byte) (State, error) {
 	if err := json.Unmarshal(out, &g); err != nil {
 		return State{}, fmt.Errorf("hc get: %w", err)
 	}
+	if g.State != "live" && g.State != "finished" {
+		return State{}, i18n.Errorf("hc get: unknown terminal state %q", g.State)
+	}
 	// The agent has answered and the shell is in the foreground again: the agent exited, the tab stayed.
 	exited := g.Turn > 0 && shells[g.Foreground.Name]
 	st := State{Live: g.State == "live" && !exited, Space: g.Labels["herdr.space"]}
