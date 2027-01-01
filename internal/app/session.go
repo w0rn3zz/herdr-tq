@@ -4,9 +4,11 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 
 	"go.asvdev.tech/herdr-tq/internal/agents"
+	"go.asvdev.tech/herdr-tq/internal/i18n"
 )
 
 // Serialize CLI processes without holding SQLite's writer lock during Herdr calls.
@@ -34,5 +36,11 @@ func (a *App) sessionLive(ctx context.Context, terminal, space string) (bool, er
 	if agents.TerminalMissing(err) {
 		return false, nil
 	}
-	return st.Live && st.Space == space, err
+	if err != nil {
+		return false, err
+	}
+	if st.Live && strings.TrimSpace(st.Space) == "" {
+		return false, i18n.Errorf("Herdr did not return a Space ID for live terminal %s", terminal)
+	}
+	return st.Live && st.Space == space, nil
 }

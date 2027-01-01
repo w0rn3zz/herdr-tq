@@ -67,22 +67,34 @@ echo '{"terminal":"t1","space":"s1"}'`)
 	if !strings.Contains(both, "reused false") || !strings.Contains(both, "reused true") {
 		t.Fatalf("concurrent sessions: %s", both)
 	}
-	script("hc", `echo '{"error":{"kind":"unavailable"}}' >&2
-exit 1`)
-	if _, code := run(t, "session", local, "--json"); code == 0 {
-		t.Fatal("started during outage")
+	checkStarts := func(want int) {
+		t.Helper()
+		starts, err := os.ReadFile(filepath.Join(dir, "starts"))
+		if err != nil || string(starts) != strings.Repeat("start\n", want) {
+			t.Errorf("want %d launches, got %q, %v", want, starts, err)
+		}
 	}
-	script("hc", live)
-	if !session(local) {
-		t.Fatal("lost session after outage")
+	for _, response := range []string{
+		`echo '{"error":{"kind":"unavailable"}}' >&2
+exit 1`,
+		`echo '{}'`,
+		`echo '{"state":"unknown","labels":{"herdr.space":"s1"}}'`,
+		`echo '{"state":"live"}'`,
+	} {
+		script("hc", response)
+		if out, code := run(t, "session", local, "--json"); code == 0 {
+			t.Errorf("accepted %s: %s", response, out)
+		}
+		checkStarts(1)
+		script("hc", live)
+		if !session(local) {
+			t.Errorf("lost session after %s", response)
+		}
 	}
 	script("hc", `echo '{"error":{"kind":"not_found"}}' >&2
 exit 1`)
 	if session(local) {
 		t.Fatal("reused missing terminal")
 	}
-	starts, err := os.ReadFile(filepath.Join(dir, "starts"))
-	if err != nil || string(starts) != "start\nstart\n" {
-		t.Fatalf("launches: %q, %v", starts, err)
-	}
+	checkStarts(2)
 }
