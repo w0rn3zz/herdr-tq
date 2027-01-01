@@ -29,7 +29,7 @@ func (a *App) lockSession(name string) (*os.File, error) {
 
 // Terminal addresses can be reassigned to another Space.
 func (a *App) sessionLive(ctx context.Context, terminal, space string) (bool, error) {
-	if terminal == "" || space == "" {
+	if terminal == "" {
 		return false, nil
 	}
 	st, err := a.Runtime.Exec.State(ctx, terminal)
@@ -39,8 +39,14 @@ func (a *App) sessionLive(ctx context.Context, terminal, space string) (bool, er
 	if err != nil {
 		return false, err
 	}
-	if st.Live && strings.TrimSpace(st.Space) == "" {
+	if !st.Live {
+		return false, nil
+	}
+	if strings.TrimSpace(space) == "" {
+		return false, i18n.Errorf("No Space ID saved for live terminal %s", terminal)
+	}
+	if strings.TrimSpace(st.Space) == "" {
 		return false, i18n.Errorf("Herdr did not return a Space ID for live terminal %s", terminal)
 	}
-	return st.Live && st.Space == space, nil
+	return st.Space == space, nil
 }

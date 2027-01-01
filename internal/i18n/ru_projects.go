@@ -5,6 +5,7 @@ func init() {
 		"Follow skill %s. Use the project key for each JSON query. Check project details and repositories, read available root instructions, then summarize active tasks and flag where I am needed.": "Работай по скиллу %s. В каждом JSON-запросе указывай ключ проекта. Проверь сведения о проекте и репозитории, прочитай доступные корневые инструкции, затем кратко опиши активные задачи и отметь, где нужно моё участие.",
 
 		"hc get: unknown terminal state %q":                    "hc get: неизвестное состояние терминала %q",
+		"No Space ID saved for live terminal %s":               "Для работающего терминала %s не сохранён ID Space",
 		"Herdr did not return a Space ID for live terminal %s": "Herdr не вернул ID Space для работающего терминала %s",
 
 		"open or reuse the project orchestrator Space":    "открыть Space оркестратора проекта или вернуться в существующий",

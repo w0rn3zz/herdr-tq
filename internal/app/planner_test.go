@@ -70,6 +70,46 @@ func TestTaskSessionReusedAndStopped(t *testing.T) {
 	}
 }
 
+func TestPlannerWithoutSavedSpace(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	ctx, a, fx := h.ctx, h.a, h.fx
+	const key = "PROJ-20"
+	must(a.NewTask(ctx, "X", key, ""))(t)
+	id := h.taskID(key)
+	first := must(a.StartPlanner(ctx, key))(t)
+	// Older Planner versions could fall back to hc run --bg without a Space.
+	must0(a.store.Write(ctx, func(tx *store.Tx) error {
+		return tx.SetTaskSession(id, first.Terminal, "")
+	}))(t)
+
+	checkBlocked := func() {
+		t.Helper()
+		if got, err := a.StartPlanner(ctx, key); err == nil || len(fx.started) != 1 {
+			t.Fatalf("unexpected launch: %+v, err=%v, starts=%d", got, err, len(fx.started))
+		}
+		must0(a.store.Read(ctx, func(tx *store.Tx) error {
+			task, err := tx.TaskByID(id)
+			if err == nil && (task.SessionTerminal != first.Terminal || task.SessionSpace != "") {
+				t.Errorf("session changed: %q, %q", task.SessionTerminal, task.SessionSpace)
+			}
+			return err
+		}))(t)
+	}
+	checkBlocked()
+	fx.spaceOf[first.Terminal] = ""
+	checkBlocked()
+	delete(fx.spaceOf, first.Terminal)
+	checkBlocked()
+
+	fx.spaceOf[first.Terminal] = ""
+	fx.dead = map[string]bool{first.Terminal: true}
+	next := must(a.StartPlanner(ctx, key))(t)
+	if next.Reused || next.Terminal == first.Terminal || len(fx.started) != 2 {
+		t.Fatalf("expected a new session after exit: %+v", next)
+	}
+}
+
 // The session gets the profile's session_dirs and subtask clones outside them; session_dirs and --trust clones are trusted.
 func TestSessionDirs(t *testing.T) {
 	t.Parallel()
