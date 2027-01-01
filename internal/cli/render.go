@@ -86,9 +86,19 @@ func (r *runner) list(tasks []app.TaskView) {
 			progress = fmt.Sprintf("%d/%d", v.Labels.Done, v.Labels.Total)
 		}
 		fmt.Fprintf(r.out, "%-12s %-11s %-5s %s %s\n", v.Key, v.Status.Title(), progress, v.Title, tags(v.Labels, v))
+		r.taskDependencies(v, strings.Repeat(" ", 13))
 		if len(v.Labels.Remaining) > 0 && v.Status != model.TaskDone {
 			fmt.Fprintf(r.out, "%-12s %s\n", "", i18n.T("remaining: %s", strings.Join(v.Labels.Remaining, "; ")))
 		}
+	}
+}
+
+func (r *runner) taskDependencies(v app.TaskView, indent string) {
+	if len(v.Predecessors) > 0 {
+		fmt.Fprintln(r.out, indent+i18n.T("predecessors: %s", strings.Join(v.Predecessors, ", ")))
+	}
+	if len(v.BlockedBy) > 0 {
+		fmt.Fprintln(r.out, indent+i18n.T("blocked by: %s", strings.Join(v.BlockedBy, ", ")))
 	}
 }
 
@@ -104,6 +114,7 @@ func (r *runner) show(v app.TaskView) {
 		head += " (" + v.LocalKey + ")"
 	}
 	fmt.Fprintf(r.out, "%s  %s\n%s %s\n", head, v.Title, i18n.T("%s, profile %s", v.Status.Title(), v.Profile), tags(v.Labels, v))
+	r.taskDependencies(v, "")
 	if v.PauseReason != "" {
 		fmt.Fprintln(r.out, i18n.T("pause: %s", v.PauseReason))
 	}

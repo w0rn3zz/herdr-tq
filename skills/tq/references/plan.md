@@ -2,6 +2,17 @@
 
 Write to the registry only through `tq` (`tq --help`). Read with `tq show <task> --json`, `tq list --json`.
 
+## Task dependencies
+
+- Use `tq dep add TASK-2 TASK-1` when TASK-2 must wait for TASK-1. Remove the link with
+  `tq dep remove TASK-2 TASK-1`. The dependent task always comes first. Avoid cycles and self-links.
+- Read `predecessors` and `blocked_by` in `tq show TASK-2 --json` or `tq list --json`.
+  The first lists all direct predecessors. The second lists those still outside `done`.
+- A blocked backlog task cannot start through `tq start` or a subtask move, even with
+  `--reason`. Recheck after a predecessor closes or reopens. Clearing blockers never starts
+  work automatically, and new blockers leave ongoing work running.
+- Use `--after` for dependencies between subtasks within a task.
+
 ## Project queue
 
 - Read `tq queue list --project <key> --json` in execution order. Each row has a one-based

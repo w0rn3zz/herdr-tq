@@ -162,6 +162,13 @@ CREATE TABLE task_counters (
   last_number INTEGER NOT NULL
 );
 
+CREATE TABLE task_dependencies (
+    task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    predecessor_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    PRIMARY KEY (task_id, predecessor_id),
+    CHECK (task_id <> predecessor_id)
+);
+
 CREATE TABLE task_queue (
     task_id INTEGER PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
     priority TEXT NOT NULL DEFAULT 'normal' CHECK (priority IN ('high', 'normal', 'low')),

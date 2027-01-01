@@ -545,3 +545,49 @@ func TestDonePRClosure(t *testing.T) {
 		})
 	}
 }
+
+func TestTaskDependencies(t *testing.T) {
+	setup(t)
+	for _, key := range []string{"EX-1", "EX-2", "EX-3"} {
+		mustRun(t, "new", key, "--ticket", key)
+	}
+	mustRun(t, "dep", "add", "EX-1", "EX-3")
+	mustRun(t, "dep", "add", "EX-1", "EX-2")
+	mustRun(t, "close", "EX-2", "--reason", "finished")
+	for _, args := range [][]string{{"show", "EX-1"}, {"list"}} {
+		out := mustRun(t, args...)
+		if !strings.Contains(out, "predecessors: EX-2, EX-3") || !strings.Contains(out, "blocked by: EX-3") {
+			t.Fatalf("%v: %s", args, out)
+		}
+		data := mustRun(t, append(args, "--json")...)
+		var tasks []struct {
+			Key          string   `json:"key"`
+			Predecessors []string `json:"predecessors"`
+			BlockedBy    []string `json:"blocked_by"`
+		}
+		if args[0] == "show" {
+			data = "[" + data + "]"
+		}
+		if err := json.Unmarshal([]byte(data), &tasks); err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, v := range tasks {
+			if v.Key == "EX-1" {
+				found = strings.Join(v.Predecessors, ",") == "EX-2,EX-3" && strings.Join(v.BlockedBy, ",") == "EX-3"
+			}
+		}
+		if !found {
+			t.Fatalf("%v: %s", args, data)
+		}
+	}
+	if out, code := run(t, "start", "EX-1"); code == 0 || !strings.Contains(out, "EX-3") {
+		t.Fatalf("blocked start: %s", out)
+	}
+	mustRun(t, "close", "EX-3", "--reason", "finished")
+	mustRun(t, "start", "EX-1")
+	mustRun(t, "dep", "remove", "EX-1", "EX-2")
+	if v := show(t, "EX-1"); len(v.Predecessors) != 1 || v.Predecessors[0] != "EX-3" || len(v.BlockedBy) != 0 {
+		t.Fatalf("after removal: %+v", v)
+	}
+}
