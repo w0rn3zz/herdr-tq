@@ -1,5 +1,7 @@
 CREATE INDEX events_task ON events(task_id, id);
 
+CREATE INDEX project_decisions_by_project ON project_decisions(project, id);
+
 CREATE UNIQUE INDEX project_path ON projects(path) WHERE path <> '';
 
 CREATE UNIQUE INDEX runs_one_active ON runs(sub_id) WHERE status = 'running';
@@ -50,6 +52,13 @@ CREATE TABLE events (
   actor   TEXT NOT NULL,
   type    TEXT NOT NULL,
   payload TEXT NOT NULL
+);
+
+CREATE TABLE project_decisions (
+    id INTEGER PRIMARY KEY,
+    project TEXT NOT NULL REFERENCES projects(key),
+    created_at TEXT NOT NULL,
+    text TEXT NOT NULL
 );
 
 CREATE TABLE project_repos (

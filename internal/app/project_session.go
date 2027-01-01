@@ -65,7 +65,7 @@ func (a *App) StartProjectSession(ctx context.Context, key string) (ProjectSessi
 	}
 	argv, _ := a.launchArgv(agent, profile, key, "", false)
 	brief := i18n.T("You are the orchestrator for project %s (%s).", p.Name, key) + " " +
-		i18n.T("Follow skill %s. Use the project key for each JSON query. Check project details and repositories, read available root instructions, then summarize active tasks and flag where I am needed.", a.skillRef(profile, "tq/orchestrator"))
+		i18n.T("Follow skill %s. Use the project key for each JSON query. Restore context even without chat history. Check project details, repositories and root instructions. Show saved decisions alongside current tasks, stages, blockers and open questions. Flag gaps and where I am needed. During recovery do not start a Planner or agents, change stages or relay answers.", a.skillRef(profile, "tq/orchestrator"))
 	if lang := a.cfg.AgentLanguage; lang != "" {
 		brief += "\n" + i18n.T("Answer in this language: %s.", lang)
 	}

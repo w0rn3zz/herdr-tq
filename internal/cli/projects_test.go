@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"go.asvdev.tech/herdr-tq/internal/app"
+	"go.asvdev.tech/herdr-tq/internal/store"
 )
 
 func TestProjectsAndLooseTasks(t *testing.T) {
@@ -364,5 +365,47 @@ func TestTemplateDefaultsAndExplicitOverrides(t *testing.T) {
 	mustRun(t, "new", "Another", "--project", "copy")
 	if got := show(t, "TASK-3"); got.Profile != "personal" {
 		t.Fatal(got)
+	}
+}
+
+func TestProjectDecisions(t *testing.T) {
+	setup(t)
+	mustRun(t, "project", "new", "Alpha Team")
+	mustRun(t, "project", "new", "Beta")
+	list := func(key string) string {
+		t.Helper()
+		return strings.TrimSpace(mustRun(t, "project", "decision", "list", key, "--json"))
+	}
+	if got := list("alpha-team"); got != "[]" {
+		t.Fatal(got)
+	}
+	for _, args := range [][]string{
+		{"add", "missing", "unknown"}, {"list", "missing"}, {"list"}, {"add", "alpha-team"},
+		{"add", "alpha-team", " "}, {"add", "alpha-team", "user: one\nagent: two"},
+		{"add", "alpha-team", strings.Repeat("x", 501)}, {"list", "alpha-team", "extra"},
+	} {
+		if _, code := run(t, append([]string{"project", "decision"}, args...)...); code == 0 {
+			t.Fatalf("accepted %q", args)
+		}
+	}
+	mustRun(t, "new", "Unplanned work", "--project", "alpha-team")
+	before := mustRun(t, "list", "--project", "alpha-team", "--json")
+	first := mustRun(t, "project", "decision", "add", "alpha-team", "  Keep SQLite  ", "--json")
+	mustRun(t, "project", "decision", "add", "beta", "Separate release")
+	mustRun(t, "project", "rename", "alpha-team", "Renamed")
+	mustRun(t, "project", "decision", "add", "alpha-team", "Ship Friday")
+	var saved store.ProjectDecision
+	var got []store.ProjectDecision
+	if json.Unmarshal([]byte(first), &saved) != nil || saved.Project != "alpha-team" || saved.Text != "Keep SQLite" || saved.CreatedAt.IsZero() {
+		t.Fatal(first)
+	}
+	if err := json.Unmarshal([]byte(list("alpha-team")), &got); err != nil || len(got) != 2 || got[0] != saved || got[1].Text != "Ship Friday" {
+		t.Fatalf("journal: %+v, %v", got, err)
+	}
+	if strings.Contains(list("beta"), "SQLite") || !strings.Contains(list("beta"), "Separate release") {
+		t.Fatal("wrong project journal")
+	}
+	if after := mustRun(t, "list", "--project", "alpha-team", "--json"); before != after {
+		t.Fatalf("tasks changed: %s", after)
 	}
 }
