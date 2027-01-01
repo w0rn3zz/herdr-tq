@@ -320,14 +320,16 @@ func TestQuestionClosesWhenAgentResumes(t *testing.T) {
 	t.Parallel()
 	fx := &stateExec{}
 	h := newHarness(t, fx)
-	h.inDev("PROJ-14", SubSpec{Skip: []string{"Research"}}).start().ask("What timeout should I set?")
+	g := h.inDev("PROJ-14", SubSpec{Skip: []string{"Research"}}).start()
+	g.ask("What timeout should I set?")
 
 	fx.state = agents.State{Live: true, State: "idle", Since: time.Now().Add(-20 * time.Minute)}
 	h.watch()
 	if k := h.requests("PROJ-14"); len(k) != 1 {
 		t.Fatalf("the agent waits for an answer: the question is open, no duplicate quiet request: %v", k)
 	}
-	fx.state = agents.State{Live: true, State: "working", Since: time.Now().Add(time.Second)}
+	fx.state = must(h.fx.State(h.ctx, g.Terminal))(t)
+	fx.state.State, fx.state.Since = agents.Working, time.Now().Add(time.Second)
 	h.watch()
 	if k := h.requests("PROJ-14"); len(k) != 0 {
 		t.Fatalf("answered in the tab, the question must close: %v", k)

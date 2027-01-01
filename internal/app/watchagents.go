@@ -130,8 +130,16 @@ func (a *App) judgeRun(ctx context.Context, r store.Run, st agents.State, now ti
 				text = i18n.T("The agent is waiting in its tab to confirm trust in the folder. To stop it asking for this repository: tq sub update %s/%s --repo %s --trust",
 					t.Key(), s.Suffix, s.Repo)
 			}
-		case st.State == agents.Working:
-			id, err := tx.CloseQuestionInTab(r.ID, st.Since)
+		case st.State == agents.Working && hasOpen(tx, t.ID, s.ID, model.ReqQuestion):
+			// Herdr was queried before this transaction, so the terminal may have been rebound.
+			current, err := questionRun(tx, t, s, r.ID)
+			if err != nil {
+				return err
+			}
+			if current.ID == 0 || current.Terminal != r.Terminal || !matchesQuestionTerminal(t, s, current, st) {
+				break
+			}
+			id, err := tx.CloseQuestionInTab(current.ID, st.Since)
 			if err != nil {
 				return err
 			}

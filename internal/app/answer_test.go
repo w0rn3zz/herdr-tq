@@ -16,11 +16,17 @@ import (
 func projectQuestion(t *testing.T) (*harness, *agentH, int64) {
 	t.Helper()
 	h := newHarness(t)
+	g, id := startProjectQuestion(h)
+	return h, g, id
+}
+
+func startProjectQuestion(h *harness) (*agentH, int64) {
+	h.Helper()
 	s := h.inDev("PROJ-7", SubSpec{})
-	must(h.a.ChangeProject(h.ctx, "new", "", "Demo"))(t)
-	must(h.a.MoveProject(h.ctx, "PROJ-7", "demo"))(t)
+	must(h.a.ChangeProject(h.ctx, "new", "", "Demo"))(h)
+	must(h.a.MoveProject(h.ctx, "PROJ-7", "demo"))(h)
 	g := s.start()
-	return h, g, g.ask("Which port?")
+	return g, g.ask("Which port?")
 }
 
 func TestAnswerRetry(t *testing.T) {
@@ -258,5 +264,90 @@ func TestAnswerAfterTicketChange(t *testing.T) {
 	must(h.a.Resolve(h.ctx, g.ask("Host?"), "example.com"))(t)
 	if len(h.sent(g.Terminal)) != 3 {
 		t.Fatal(h.fx.sent)
+	}
+}
+
+func TestAnswerRetryAfterForeignActivity(t *testing.T) {
+	for _, mismatch := range []string{"space", "agent", "missing agent", "label", "shared terminal"} {
+		t.Run(mismatch, func(t *testing.T) {
+			var h *harness
+			fx := &stateExec{}
+			if mismatch == "label" {
+				bg := &noSpaceExec{}
+				h, fx = newHarness(t, bg), &bg.stateExec
+			} else {
+				h = newHarness(t, fx)
+			}
+			g, id := startProjectQuestion(h)
+			if mismatch != "label" {
+				fx.state = must(h.fx.State(h.ctx, g.Terminal))(t)
+			}
+			original := fx.state
+			fx.state.State, fx.state.Since = agents.Working, time.Now().Add(time.Second)
+			var restore func()
+			switch mismatch {
+			case "space":
+				fx.state.Space = "foreign"
+			case "agent":
+				fx.state.Foreground = "another-agent"
+			case "missing agent":
+				fx.state.Foreground = ""
+			case "label":
+				fx.state.TQLabel += " changed"
+			case "shared terminal":
+				other := h.inDev("PROJ-8", SubSpec{}).start()
+				bind := func(term string) {
+					t.Helper()
+					if err := h.a.store.Write(h.ctx, func(tx *store.Tx) error {
+						return tx.BindRun(other.Run, term, "", fx.spaceOf[other.Terminal], "")
+					}); err != nil {
+						t.Fatal(err)
+					}
+				}
+				bind(g.Terminal)
+				restore = func() { bind(other.Terminal) }
+			}
+			if err := h.a.Answer(h.ctx, "demo", id, "80"); err == nil {
+				t.Fatal("sent to a foreign session")
+			}
+			h.watch()
+			if v := h.show("PROJ-7"); len(v.Requests) != 1 || v.Requests[0].ID != id {
+				t.Fatalf("want question %d after watch, got %+v", id, v.Requests)
+			}
+			fx.state = original
+			if restore != nil {
+				restore()
+			}
+			if err := h.a.Answer(h.ctx, "demo", id, "443"); err != nil {
+				t.Fatal(err)
+			}
+			if len(h.sent(g.Terminal)) != 1 || len(h.show("PROJ-7").Requests) != 0 {
+				t.Fatalf("expected one delivery, got %v", h.fx.sent)
+			}
+			checkAnswerEvent(t, h, id)
+		})
+	}
+}
+
+func TestWatchIgnoresActivityBeforeTerminalRebind(t *testing.T) {
+	h, g, id := projectQuestion(t)
+	state := must(h.fx.State(h.ctx, g.Terminal))(t)
+	state.State, state.Since = agents.Working, time.Now().Add(time.Second)
+	var snapshot store.Run
+	if err := h.a.store.Write(h.ctx, func(tx *store.Tx) error {
+		var err error
+		snapshot, err = tx.RunByID(g.Run)
+		if err != nil {
+			return err
+		}
+		return tx.BindRun(g.Run, "t9", snapshot.Session, snapshot.Space, "")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.a.judgeRun(h.ctx, snapshot, state, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if v := h.show("PROJ-7"); len(v.Requests) != 1 || v.Requests[0].ID != id {
+		t.Fatalf("stale activity closed question %d: %+v", id, v.Requests)
 	}
 }
