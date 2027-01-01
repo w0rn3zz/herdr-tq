@@ -119,6 +119,12 @@ func (r Route) NeedsRepo() bool {
 	})
 }
 
+func (r Route) DiscoversPRs() bool {
+	return slices.ContainsFunc(r, func(s Stage) bool {
+		return s.Skill == "tq/open-pr" || s.Until == UntilPRsMerged
+	})
+}
+
 func (r Route) Index(name string) int {
 	return slices.IndexFunc(r, func(s Stage) bool { return s.Name == name })
 }

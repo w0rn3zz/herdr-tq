@@ -43,7 +43,12 @@ func glabAPI(ctx context.Context, host, path string) ([]byte, error) {
 }
 
 func originURL(ctx context.Context, clone string) (string, error) {
-	return xexec.Git(ctx, clone, "remote", "get-url", "origin")
+	remote, err := xexec.Git(ctx, clone, "remote", "get-url", "origin")
+	var xe *xexec.Error
+	if errors.As(err, &xe) && xe.Code == 2 { // git remote: no such remote
+		return "", nil
+	}
+	return remote, err
 }
 
 type mrRef struct {
@@ -54,6 +59,7 @@ type mrRef struct {
 }
 
 func (g *GitLab) Find(ctx context.Context, t facts.WatchTarget) ([]facts.PRFact, error) {
+	var gitErr error
 	var refs []mrRef
 	seen := map[string]bool{}
 	add := func(r mrRef) {
@@ -73,7 +79,8 @@ func (g *GitLab) Find(ctx context.Context, t facts.WatchTarget) ([]facts.PRFact,
 		}
 		remote, err := g.Remote(ctx, s.Clone)
 		if err != nil {
-			return nil, i18n.Errorf("%s: clone origin: %w", s.Suffix, err)
+			gitErr = errors.Join(gitErr, i18n.Errorf("%s: clone origin: %w", s.Suffix, err))
+			continue
 		}
 		host, project, ok := parseRemote(remote)
 		if !ok || host != g.Host {
@@ -84,7 +91,7 @@ func (g *GitLab) Find(ctx context.Context, t facts.WatchTarget) ([]facts.PRFact,
 		}
 		path := fmt.Sprintf("projects/%s/merge_requests?state=all&source_branch=%s", url.PathEscape(project), url.QueryEscape(s.Branch))
 		if err := g.get(ctx, path, &mrs); err != nil {
-			return nil, err
+			return nil, errors.Join(gitErr, err)
 		}
 		for _, mr := range mrs {
 			add(mrRef{project, mr.IID, s.Suffix, "branch"})
@@ -94,11 +101,11 @@ func (g *GitLab) Find(ctx context.Context, t facts.WatchTarget) ([]facts.PRFact,
 	for _, r := range refs {
 		f, err := g.mr(ctx, r)
 		if err != nil {
-			return out, err
+			return out, errors.Join(gitErr, err)
 		}
 		out = append(out, f)
 	}
-	return out, nil
+	return out, gitErr
 }
 
 func (g *GitLab) mr(ctx context.Context, r mrRef) (facts.PRFact, error) {

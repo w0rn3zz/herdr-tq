@@ -12,6 +12,7 @@ import (
 
 	"go.asvdev.tech/herdr-tq/internal/agents"
 	"go.asvdev.tech/herdr-tq/internal/config"
+	"go.asvdev.tech/herdr-tq/internal/model"
 	"go.asvdev.tech/herdr-tq/internal/store"
 )
 
@@ -376,5 +377,47 @@ func TestCanMergeDecides(t *testing.T) {
 	h.prs("PROJ-43", pr)
 	if k := h.requests("PROJ-43"); !slices.Contains(k, "merge_ready") || !slices.Contains(k, "auto_review") {
 		t.Fatalf("the hosting would merge despite a finding: %v", k)
+	}
+}
+
+func TestPRWatchTargetsUseRouteStages(t *testing.T) {
+	h := newHarness(t)
+	const url = "https://github.com/o/svc/pull/1"
+	for _, tc := range []struct {
+		name, skill, until string
+	}{
+		{"direct", "tq/push", "release_started"},
+		{"publish", "tq/open-pr", ""},
+		{"wait", "", "prs_merged"},
+	} {
+		route := model.Route{{Name: "Dev", Handler: model.HandlerAgent, Skill: "tq/dev"}}
+		if tc.skill != "" {
+			route = append(route, model.Stage{Name: "Publish", Handler: model.HandlerAgent, Skill: tc.skill})
+		}
+		if tc.until != "" {
+			route = append(route, model.Stage{Name: "Wait", Handler: model.HandlerWatch, Until: tc.until})
+		}
+		h.a.cfg.Routes[tc.name] = append(route, model.Stage{Name: "Done", Handler: model.HandlerTerminal})
+		h.sub("PROJ-1", SubSpec{Suffix: tc.name, Route: tc.name})
+	}
+	must(h.a.StartTask(h.ctx, "PROJ-1"))(t)
+	h.prs("PROJ-1", PRFact{Sub: "direct", Repo: "o/svc", Number: 1, URL: url, State: "open", Source: "agent"})
+	target := must(h.w.PRWatchTargets(h.ctx))(t)[0]
+	if len(target.Subs) != 3 {
+		t.Fatalf("missing subtasks: %+v", target.Subs)
+	}
+	for _, s := range target.Subs {
+		if s.Suffix == "direct" {
+			if s.Clone != "" || s.Branch != "" || len(s.PRs) != 1 || s.PRs[0].URL != url {
+				t.Errorf("expected link only: %+v", s)
+			}
+		} else if s.Clone == "" || s.Branch == "" {
+			t.Errorf("missing branch discovery: %+v", s)
+		}
+	}
+	for _, s := range must(h.w.WatchTargets(h.ctx))(t)[0].Subs {
+		if s.Clone == "" || s.Branch == "" {
+			t.Errorf("missing repository in other polls: %+v", s)
+		}
 	}
 }
