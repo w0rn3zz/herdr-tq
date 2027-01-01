@@ -66,6 +66,9 @@ const RU = {
   "Close": "Закрыть",
   "Move": "Перенести",
   "Start": "Взять в работу",
+  "To start, close these tasks first: {0}": "Чтобы начать, закройте задачи: {0}",
+  "not closed": "не закрыта",
+  "closed": "закрыта",
   "Run": "Запустить",
   "Stop": "Остановить",
   "Remove folder": "Убрать папку",
@@ -307,6 +310,14 @@ const breakable = (text) => text.replace(/([_./-])/g, "$1\u200b");
 const found = (q, ...texts) => texts.some((x) => x && x.toLowerCase().includes(q));
 // What a subtask card shows; the search also looks into the note, which it does not.
 const cardText = (task, s) => [`${task.key}/${s.suffix}`, s.title, s.state?.text];
+
+function startBlocked(task) {
+  return task?.status === "backlog" && task.blocked_by?.length > 0;
+}
+
+function startBlockReason(task) {
+  return startBlocked(task) ? tr("To start, close these tasks first: {0}", task.blocked_by.join(", ")) : "";
+}
 
 function tint(color, alpha) {
   if (typeof color !== "string" || !/^#[0-9a-f]{6}$/i.test(color)) return color;
@@ -827,10 +838,13 @@ export default class Board extends View {
   canDrop(drag, zone) {
     if (drag.kind !== zone.kind) return false;
     if (drag.kind === "task") {
-      return zone.status !== drag.status && (zone.status === "done" || drag.status === "backlog");
+      if (zone.status === "done") return drag.status !== "done";
+      return zone.status === "in_progress" && drag.status === "backlog" && !startBlocked(this.task(drag.key));
     }
     if (zone.key !== drag.key || zone.stage === drag.stage) return false;
-    return (this.board.routes[drag.route] ?? []).some((s) => s.name === zone.stage);
+    const route = this.board.routes[drag.route] ?? [];
+    if (drag.stage === route[0]?.name && startBlocked(this.task(drag.key))) return false;
+    return route.some((s) => s.name === zone.stage);
   }
 
   dropZone(el, zone, t) {
@@ -1613,6 +1627,8 @@ export default class Board extends View {
         .child(div().flex_1())
         .children(this.labelPills(t, task)))
       .child(div().text_size(13).font_semibold().child(this.mark(t, task.title)));
+    const reason = startBlockReason(task);
+    if (reason) card.child(div().text_size(12).text_color(t.blocked).whitespace_normal().child(reason));
     if (task.tags?.length) card.child(this.tagPills(t, task, "card"));
     if (subs.length) {
       card.child(v_flex().gap(4).children(subs.map((s) => h_flex().gap(6).items_start().text_size(12).text_color(t.muted)
@@ -1878,6 +1894,18 @@ export default class Board extends View {
     panel.child(h_flex().gap(6).items_center().flex_wrap()
       .child(this.button(t, "task-tags", tr("Labels") + " ▾", "", (cx) => this.openTags(cx, task.key)))
       .when(Boolean(task.tags?.length), (el) => el.child(this.tagPills(t, task, "panel"))));
+    if (task.predecessors?.length) {
+      panel.child(this.section(t, tr("Depends on")));
+      const blocked = new Set(task.blocked_by);
+      for (const key of task.predecessors) {
+        const waiting = blocked.has(key);
+        const status = this.task(key)?.status_title || (waiting ? tr("not closed") : tr("closed"));
+        panel.child(h_flex().gap(6).items_center()
+          .child(this.dot(waiting ? t.unknown : t.closable))
+          .child(div().text_size(12).child(key))
+          .child(div().text_size(11).text_color(t.muted).child(status)));
+      }
+    }
     if (this.description) {
       panel.child(this.section(t, tr("Description")));
       panel.child(TextView.markdown("description-" + task.key, this.description).selectable(true).text_size(12).text_color(t.foreground));
@@ -1940,7 +1968,8 @@ export default class Board extends View {
       task.dir && { title: tr("Task folder"), note: tildePath(task.dir), buttons: [
         this.button(t, "dir-open", tr("Open"), "", () => openUrl(task.dir)),
         this.button(t, "dir-rm", tr("Remove folder"), "danger", (cx) => this.act(cx, ["dir", "rm", task.key], tr("Remove folder {0}", task.key)))] },
-      { title: tr("Task"), buttons: this.taskActions(t, task), note: task.pause_reason && tr("Paused: {0}", task.pause_reason) },
+      { title: tr("Task"), buttons: this.taskActions(t, task), note:
+        [startBlockReason(task), task.pause_reason && tr("Paused: {0}", task.pause_reason)].filter(Boolean).join(" · ") },
     ]);
     if (this.bulk?.key === task.key) panel.child(this.bulkRow(t, task.key));
     return panel;
@@ -1951,7 +1980,7 @@ export default class Board extends View {
     const edit = this.button(t, "act-edit", tr("Edit"), "", () => this.exportDoc(task.key));
     switch (task.status) {
       case "backlog":
-        return [this.button(t, "act-start", tr("Start"), "primary", (cx) => this.act(cx, ["start", task.key], "")), close(""), edit];
+        return [!startBlocked(task) && this.button(t, "act-start", tr("Start"), "primary", (cx) => this.act(cx, ["start", task.key], "")), close(""), edit];
       case "in_progress":
         return [close(task.labels.closable ? "primary" : ""), task.labels.paused
           ? this.button(t, "act-unpause", tr("Unpause"), "", (cx) => this.act(cx, ["unpause", task.key], ""))
@@ -1995,7 +2024,9 @@ export default class Board extends View {
     }
 
     panel.child(this.section(t, tr("Stages")));
-    const pending = this.pendingStage?.ref === ref ? this.pendingStage.stage : null;
+    const reason = active && cur === 0 && startBlockReason(task);
+    if (reason) panel.child(div().text_size(12).text_color(t.blocked).whitespace_normal().child(reason));
+    const pending = !reason && this.pendingStage?.ref === ref ? this.pendingStage.stage : null;
     panel.child(v_flex().gap(2).children(route.flatMap((stage, i) => {
       const skipped = s.skipped.includes(stage.name);
       const passed = i < cur || s.status === "done";
@@ -2005,7 +2036,7 @@ export default class Board extends View {
       const color = here ? t.accent : passed ? t.closable : t.dim;
       const row = h_flex().id(`stage-${stage.name}`).gap(8).items_center().px(6).h(26).rounded(5)
         .bg(here ? tint(t.accent, 0.12) : chosen ? t.selected : t.chrome)
-        .when(active && !here, (el) => el.cursor_pointer().hover((x) => x.bg(t.hover))
+        .when(active && !here && !reason, (el) => el.cursor_pointer().hover((x) => x.bg(t.hover))
           .on_click((_e, cx) => { cx.stop_propagation(); this.pendingStage = chosen ? null : { ref, stage: stage.name }; cx.notify(); }))
         .child(div().w(12).text_size(11).text_color(color).child(mark))
         .child(div().flex_1().text_size(12).text_color(skipped ? t.dim : here ? t.foreground : t.muted).child(stageName(stage.name) + (skipped ? ` · ${tr("skipped")}` : "")))
@@ -2053,7 +2084,7 @@ export default class Board extends View {
     const checkAt = route.findIndex((x) => x.requires === "check");
     if (checkAt >= 0 && s.status === "active" && cur <= checkAt) panel.child(this.check(t, ref, s));
     this.actions(t, panel, [{ title: tr("Subtask"), buttons: [
-      active && s.next && this.button(t, "act-next", tr("Next: {0}", stageName(s.next)), "primary",
+      active && !reason && s.next && this.button(t, "act-next", tr("Next: {0}", stageName(s.next)), "primary",
         (cx) => this.act(cx, ["move", ref, s.next], `${ref} → ${stageName(s.next)}`)),
       active && this.button(t, "act-cancel", tr("Cancel subtask"), "danger", (cx) => this.act(cx, ["sub", "cancel", ref], ""))] }]);
     return panel;

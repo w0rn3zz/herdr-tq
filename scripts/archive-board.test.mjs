@@ -9,7 +9,7 @@ import { runInNewContext } from "node:vm";
 const source = readFileSync(new URL("../herdr-app/tq-board/main.js", import.meta.url), "utf8")
   .replace(/^import .*$/gm, "").replace("export default ", "");
 
-function fixture() {
+function fixture({ renderCards = false } = {}) {
   const clicks = new Map(), scroll = new Set(), messages = [], pending = [], texts = [];
   const cx = { notify() {}, stop_propagation() {}, spawn(fn) { pending.push(fn(cx)); } };
   function div() {
@@ -31,7 +31,8 @@ function fixture() {
   b.busy = new Set();
   b.tagFilter = new Set();
   b.handle = { focus() {} };
-  b.input = b.taskCard = div;
+  b.input = b.text = div;
+  if (!renderCards) b.taskCard = div;
   b.search = { value: () => b.query };
   b.findArchived = { value: () => b.term, set_value(value) { b.term = value; }, focus() {} };
   const render = () => {
@@ -86,8 +87,7 @@ test("Done snapshots all filtered keys across scroll, supports cancel and refres
   assert.deepEqual(messages, ["Task changed"]);
 });
 
-test("archive, search and restore with the local CLI and an isolated registry", async (t) => {
-  const { b, cx, click, render, clicks, messages, texts } = fixture();
+function initCLI(t, b) {
   const dir = mkdtempSync(join(tmpdir(), "board-archive-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const bin = join(dir, "tq");
@@ -101,6 +101,11 @@ test("archive, search and restore with the local CLI and an isolated registry", 
     return { code: 0, body: args[0] === "board" ? JSON.parse(r.stdout) : null };
   };
   b.tq(["init"]);
+}
+
+test("archive, search and restore with the local CLI and an isolated registry", async (t) => {
+  const { b, cx, click, render, clicks, messages, texts } = fixture();
+  initCLI(t, b);
   for (const key of ["PROJ-1", "PROJ-2"]) {
     b.tq(["new", key === "PROJ-1" ? "Alpha" : "Beta", "--ticket", key, "--no-project"]);
     b.tq(["close", key, "--reason", "finished"]);
@@ -136,4 +141,67 @@ test("restore checks the refreshed board even when the CLI reports success", asy
   await click("open-archive");
   await click("restore-P-1");
   assert.deepEqual(messages, ["Could not verify the change after refreshing the board"]);
+});
+
+test("start unlocks only after the last predecessor closes, even with one archived", async (t) => {
+  const { b, cx, clicks, texts } = fixture({ renderCards: true });
+  initCLI(t, b);
+  b.demo = true;
+  for (const key of ["EX-1", "EX-2", "EX-3"]) b.tq(["new", key, "--ticket", key, "--no-project"]);
+  for (const key of ["EX-2", "EX-3"]) b.tq(["dep", "add", "EX-1", key]);
+  const drag = { kind: "task", key: "EX-1", status: "backlog" };
+  async function check(blockers) {
+    await b.refresh(cx);
+    assert.equal(b.error, null);
+    const task = b.task(drag.key);
+    assert.equal(task.status, "backlog");
+    const reason = "To start, close these tasks first: " + blockers;
+    texts.length = 0;
+    b.taskCard({}, task, []);
+    assert.deepEqual(texts.filter(x => x.startsWith("To start,")), blockers ? [reason] : []);
+    clicks.clear();
+    texts.length = 0;
+    b.taskPanel({}, task);
+    assert.equal(clicks.has("act-start"), !blockers);
+    assert.equal(b.canDrop(drag, { kind: "task", status: "in_progress" }), !blockers);
+    assert.ok(b.canDrop(drag, { kind: "task", status: "done" }));
+    if (blockers) assert.ok(texts.includes(reason));
+    for (const key of ["EX-2", "EX-3"]) {
+      assert.ok(texts.includes(key));
+      assert.equal(texts[texts.indexOf(key) + 1], b.task(key)?.status_title ?? "closed");
+    }
+  }
+  await check("EX-2, EX-3");
+  b.tq(["close", "EX-2", "--reason", "finished"]);
+  await check("EX-3");
+  b.tq(["archive", "EX-2"]);
+  await check("EX-3");
+  b.tq(["close", "EX-3", "--reason", "finished"]);
+  await check("");
+  const calls = [];
+  b.act = (_, args) => { calls.push([...args]); };
+  clicks.get("act-start")({}, cx);
+  assert.deepEqual(calls, [["start", "EX-1"]]);
+});
+
+test("task blockers guard first-stage moves without hiding subtask dependencies", () => {
+  const { b, clicks, texts } = fixture();
+  const task = { key: "EX-1", status: "backlog", blocked_by: ["EX-2"], requests: [] };
+  const sub = { suffix: "build", route: "quick", stage: "Todo", next: "Dev", status: "active",
+    state: { text: "Ready" }, skipped: [], prs: [], deps: [{ on: "plan", until: "Done", satisfied: false }] };
+  b.board = { tasks: [task], routes: { quick: [{ name: "Todo" }, { name: "Dev" }] } };
+  const drag = { kind: "sub", key: task.key, stage: sub.stage, route: sub.route };
+  for (const status of ["backlog", "in_progress"]) {
+    task.status = status;
+    const allowed = status === "in_progress";
+    clicks.clear();
+    texts.length = 0;
+    b.subPanel({}, task, sub);
+    assert.ok(texts.includes("plan until Done"));
+    assert.ok(texts.includes("waiting"));
+    assert.equal(texts.includes("To start, close these tasks first: EX-2"), !allowed);
+    assert.equal(clicks.has("stage-Dev"), allowed);
+    assert.equal(clicks.has("act-next"), allowed);
+    assert.equal(b.canDrop(drag, { kind: "sub", key: task.key, stage: "Dev" }), allowed);
+  }
 });
