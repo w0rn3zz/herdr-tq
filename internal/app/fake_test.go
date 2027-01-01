@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 
@@ -18,6 +19,8 @@ import (
 // fakeExec behaves like hc: a terminal exists only if opened (Start or manual) and not closed; hc get fails
 // on an empty, unknown or closed address. dead: the agent exited, the tab stayed.
 type fakeExec struct {
+	missingHistory    bool
+	resumeErr         error
 	dead              map[string]bool
 	gone              map[string]bool // closed tabs
 	startErr, sendErr error
@@ -109,7 +112,12 @@ func (f *fakeExec) State(_ context.Context, term string) (agents.State, error) {
 	if err := f.known(term); err != nil {
 		return agents.State{}, err
 	}
-	return agents.State{Live: !f.dead[term], Space: f.spaceOf[term]}, nil
+	st := agents.State{Live: !f.dead[term], Space: f.spaceOf[term]}
+	var n int
+	if _, err := fmt.Sscanf(term, "t%d", &n); err == nil && n > 0 && n <= len(f.started) {
+		st.Foreground = strings.ToLower(agents.Name(f.started[n-1].Argv))
+	}
+	return st, nil
 }
 
 func gitRepo(t testing.TB) string { return gitRepoNamed(t, "backend") }
@@ -176,4 +184,8 @@ type slowExec struct {
 func (s *slowExec) Start(ctx context.Context, sp agents.Spec) (agents.Handle, error) {
 	s.during()
 	return s.fakeExec.Start(ctx, sp)
+}
+
+func (f *fakeExec) ResumeMissing(context.Context, agents.Handle, string, string) (bool, error) {
+	return f.missingHistory, f.resumeErr
 }

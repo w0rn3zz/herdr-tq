@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -119,6 +120,12 @@ func (r *runner) project(ctx context.Context, cmd command, args []string, all, n
 		}
 		return nil
 	case "session":
+		if len(args) == 3 && args[1] == "bind" {
+			return r.app.BindProjectSession(ctx, args[0], args[2], os.Getenv("CODEX_THREAD_ID"))
+		}
+		if len(args) == 2 && args[1] == "clear-pending" {
+			return r.app.ClearPendingSession(ctx, args[0])
+		}
 		if len(args) != 1 {
 			return invalid()
 		}

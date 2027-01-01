@@ -7,20 +7,26 @@ type ProjectDefaults struct {
 
 type Project struct {
 	ProjectDefaults
-	SessionTerminal string   `json:"-"`
-	SessionSpace    string   `json:"session_space,omitempty"`
-	SessionTab      string   `json:"session_tab,omitempty"`
-	TaskPrefix      string   `json:"task_prefix,omitempty"`
-	Key             string   `json:"key"`
-	Name            string   `json:"name"`
-	Path            string   `json:"path,omitempty"`
-	Color           string   `json:"color,omitempty"`
-	Archived        bool     `json:"archived"`
-	Repos           []string `json:"repos"`
+	SessionVerifying bool     `json:"-"`
+	SessionPending   bool     `json:"-"`
+	SessionAgent     string   `json:"-"`
+	SessionFolder    string   `json:"-"`
+	SessionID        string   `json:"-"`
+	SessionNonce     string   `json:"-"`
+	SessionTerminal  string   `json:"-"`
+	SessionSpace     string   `json:"session_space,omitempty"`
+	SessionTab       string   `json:"session_tab,omitempty"`
+	TaskPrefix       string   `json:"task_prefix,omitempty"`
+	Key              string   `json:"key"`
+	Name             string   `json:"name"`
+	Path             string   `json:"path,omitempty"`
+	Color            string   `json:"color,omitempty"`
+	Archived         bool     `json:"archived"`
+	Repos            []string `json:"repos"`
 }
 
 func (t *Tx) Projects() ([]Project, error) {
-	rows, err := t.query(`SELECT p.key,p.name,p.path,p.color,p.archived,p.default_profile,p.default_route,p.task_prefix,p.session_terminal,p.session_space,coalesce(r.path,'') FROM projects p
+	rows, err := t.query(`SELECT p.key,p.name,p.path,p.color,p.archived,p.default_profile,p.default_route,p.task_prefix,p.session_terminal,p.session_space,p.session_agent,p.session_folder,p.session_id,p.session_nonce,p.session_pending,p.session_verifying,coalesce(r.path,'') FROM projects p
  LEFT JOIN project_repos r ON r.project=p.key ORDER BY p.name COLLATE NOCASE,p.key,r.path`)
 	if err != nil {
 		return nil, err
@@ -30,7 +36,7 @@ func (t *Tx) Projects() ([]Project, error) {
 	for rows.Next() {
 		var p Project
 		var path string
-		if err := rows.Scan(&p.Key, &p.Name, &p.Path, &p.Color, &p.Archived, &p.Profile, &p.Route, &p.TaskPrefix, &p.SessionTerminal, &p.SessionSpace, &path); err != nil {
+		if err := rows.Scan(&p.Key, &p.Name, &p.Path, &p.Color, &p.Archived, &p.Profile, &p.Route, &p.TaskPrefix, &p.SessionTerminal, &p.SessionSpace, &p.SessionAgent, &p.SessionFolder, &p.SessionID, &p.SessionNonce, &p.SessionPending, &p.SessionVerifying, &path); err != nil {
 			return nil, err
 		}
 		if len(out) == 0 || out[len(out)-1].Key != p.Key {
@@ -45,8 +51,10 @@ func (t *Tx) Projects() ([]Project, error) {
 	return out, rows.Err()
 }
 
-func (t *Tx) SetProjectSession(key, terminal, space string) error {
-	_, err := t.exec("UPDATE projects SET session_terminal=?, session_space=? WHERE key=?", terminal, space, key)
+func (t *Tx) SetProjectSession(p Project) error {
+	_, err := t.exec(`UPDATE projects SET session_terminal=?, session_space=?, session_agent=?,
+ session_folder=?, session_id=?, session_nonce=?, session_pending=?, session_verifying=? WHERE key=?`, p.SessionTerminal, p.SessionSpace,
+		p.SessionAgent, p.SessionFolder, p.SessionID, p.SessionNonce, p.SessionPending, p.SessionVerifying, p.Key)
 	return err
 }
 

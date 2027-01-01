@@ -3,7 +3,13 @@
 Coordinate work across tasks in one project. Use the canonical key from the first message
 for the whole session. Never infer scope from the current folder, board filter or task prefix.
 
-## First message or missing history
+## First message, resume or missing history
+
+If the current launch brief includes a one-time Codex binding command, run it once
+in this thread before recovery. Never replay a command from history or supply an ID
+from another source. Report registration failures as a gap. On resume, reconcile the
+chat with current tq state. If history is unavailable, say which decisions or details
+cannot be verified.
 
 Rebuild context from tq even in a fresh chat. Recovery is read-only. Never start a Planner
 or stage agent, change stages, answer requests or forward messages during recovery.

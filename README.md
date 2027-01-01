@@ -50,6 +50,19 @@ per machine. Click **Orchestrator** to start a session or return to its terminal
 dot marks an open Space. Selecting one project pins its orchestrator above the scrolling
 task list. Changing the filter alone leaves sessions untouched.
 
+After a restart, click **Orchestrator** or run `tq project session <project>`.
+tq checks the saved terminal and Space first. If the terminal is gone, it can resume
+the exact Codex or Claude conversation in the same folder with the same agent.
+Claude receives its ID at launch. A new Codex orchestrator runs the one-time
+`bind` command in its brief to register `CODEX_THREAD_ID` in the project database.
+If registration was skipped, the history is missing or the folder or agent changed,
+the new chat reports gaps and rebuilds context from tq. Resumed chats also check
+current tasks, blockers, questions and saved decisions.
+
+If Herdr cannot confirm a launch, check its Spaces for a running orchestrator.
+Only after confirming none is running, run `tq project session <project> clear-pending`
+and click **Orchestrator** again. Clearing the pending launch starts nothing.
+
 Within each machine, the filtered list groups open Spaces by task. Click the task key and
 title to fold or expand the group without changing focus. A folded header shows the number
 of open Spaces and is highlighted when it contains the active Space. Groups start expanded.

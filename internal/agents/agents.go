@@ -38,16 +38,19 @@ const (
 )
 
 type State struct {
-	Live  bool
-	State string
-	Kind  string // for blocked: permission, question…
-	Msg   string
-	Since time.Time // when the agent entered this state
-	Space string    // Herdr app space of the tab; empty — a background terminal
+	Turn       int
+	Foreground string
+	Live       bool
+	State      string
+	Kind       string // for blocked: permission, question…
+	Msg        string
+	Since      time.Time // when the agent entered this state
+	Space      string    // Herdr app space of the tab; empty — a background terminal
 }
 
 type Executor interface {
 	Start(ctx context.Context, s Spec) (Handle, error)
+	ResumeMissing(ctx context.Context, h Handle, agent, id string) (bool, error)
 	Send(ctx context.Context, terminal, text string) error
 	State(ctx context.Context, terminal string) (State, error)
 	Close(ctx context.Context, terminal string) error
@@ -175,7 +178,7 @@ func parseState(out []byte) (State, error) {
 	}
 	// The agent has answered and the shell is in the foreground again: the agent exited, the tab stayed.
 	exited := g.Turn > 0 && shells[g.Foreground.Name]
-	st := State{Live: g.State == "live" && !exited, Space: g.Labels["herdr.space"]}
+	st := State{Turn: g.Turn, Foreground: g.Foreground.Name, Live: g.State == "live" && !exited, Space: g.Labels["herdr.space"]}
 	if g.StatusMS > 0 {
 		st.Since = time.UnixMilli(g.StatusMS)
 	}
