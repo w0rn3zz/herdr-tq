@@ -2,6 +2,8 @@ package i18n
 
 func init() {
 	register("ru", map[string]string{
+		"Follow skill %s. Use the project key for each JSON query. Check project details and repositories, read available root instructions, then summarize active tasks and flag where I am needed.": "Работай по скиллу %s. В каждом JSON-запросе указывай ключ проекта. Проверь сведения о проекте и репозитории, прочитай доступные корневые инструкции, затем кратко опиши активные задачи и отметь, где нужно моё участие.",
+
 		"open or reuse the project orchestrator Space":    "открыть Space оркестратора проекта или вернуться в существующий",
 		"Project %s · terminal %s · Space %s":             "Проект %s · терминал %s · Space %s",
 		"Herdr did not return a terminal and Space ID":    "Herdr не вернул терминал и ID Space",

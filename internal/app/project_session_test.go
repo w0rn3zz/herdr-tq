@@ -26,11 +26,23 @@ func TestProjectSessionIsolation(t *testing.T) {
 	if alpha.Terminal == planner.Terminal || alpha.Space == beta.Space || alpha.Reused || beta.Reused || len(fx.started) != 3 {
 		t.Fatalf("unexpected sessions: %+v %+v %+v", planner, alpha, beta)
 	}
-	if s := fx.started[1]; s.Folder != dir || !s.RequireSpace || !slices.Contains(s.Argv, "claude") || !strings.Contains(s.Task, "alpha") || strings.Contains(s.Task, "PROJ-9") {
+	if s := fx.started[1]; s.Folder != dir || !s.RequireSpace || !slices.Contains(s.Argv, "claude") {
 		t.Fatalf("unexpected project launch: %+v", s)
 	}
 	if s := fx.started[2]; s.Folder != filepath.Join(a.cfg.TasksDir, "projects", "beta") || !dirExists(s.Folder) {
 		t.Fatalf("unexpected fallback: %+v", s)
+	}
+	checkBrief := func(brief, key, other string) {
+		t.Helper()
+		if !strings.Contains(brief, "("+key+")") || !strings.Contains(brief, "references/orchestrator.md") ||
+			strings.Contains(brief, other) || strings.Contains(brief, "PROJ-9") {
+			t.Fatalf("unexpected %s brief: %s", key, brief)
+		}
+	}
+	checkBrief(fx.started[1].Task, "alpha", "beta")
+	checkBrief(fx.started[2].Task, "beta", "alpha")
+	if again := must(a.StartProjectSession(ctx, "Alpha"))(t); !again.Reused || again.Terminal != alpha.Terminal || len(fx.started) != 3 || len(fx.sent) != 0 {
+		t.Fatal("reopening the project should focus the live session without another brief")
 	}
 	board := must(a.Board(ctx, false))(t)
 	if board.Projects[0].SessionTab != alpha.Terminal || board.Projects[1].SessionSpace != beta.Space || board.Tasks[0].SessionTab != planner.Terminal {

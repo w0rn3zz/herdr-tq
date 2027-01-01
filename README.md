@@ -121,7 +121,16 @@ and reduces the count on the machine that hosted it. Click again to start a new 
 Archiving the project hides it from the picker and keeps its open orchestrator in All projects.
 The agent uses `default_profile` and starts in the project folder or, for a project
 without a path, in `<tasks_dir>/projects/example-app` (by default
-`~/.herdr/tq/projects/example-app`). The first message identifies the project.
+`~/.herdr/tq/projects/example-app`). The first message gives the agent the project key and
+the [orchestrator instructions](skills/tq/references/orchestrator.md).
+The agent checks the project and its repositories, reads available root `AGENTS.md` and
+`CLAUDE.md` files without editing them, and summarizes active tasks,
+flagging those that need your attention.
+It filters JSON locally and checks specific details on demand. A project can start without
+a folder or instruction files. Returning to a live session sends no new brief.
+
+The orchestrator coordinates work across tasks. Agree on each task plan with its Planner.
+You can talk directly to any agent. The same approval requirements apply in every chat.
 The command leaves task Planners and manually opened tabs alone.
 
 With `--json`, the result looks like

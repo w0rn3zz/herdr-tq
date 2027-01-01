@@ -83,9 +83,14 @@ func (a *App) StartProjectSession(ctx context.Context, key string) (ProjectSessi
 		}
 	}
 	argv, _ := a.launchArgv(agent, profile, key, "", false)
+	brief := i18n.T("You are the orchestrator for project %s (%s).", p.Name, key) + " " +
+		i18n.T("Follow skill %s. Use the project key for each JSON query. Check project details and repositories, read available root instructions, then summarize active tasks and flag where I am needed.", a.skillRef(profile, "tq/orchestrator"))
+	if lang := a.cfg.AgentLanguage; lang != "" {
+		brief += "\n" + i18n.T("Answer in this language: %s.", lang)
+	}
 	h, err := a.Runtime.Exec.Start(ctx, agents.Spec{
 		Name: i18n.T("%s · orchestrator", key), Folder: dir, Argv: argv, RequireSpace: true,
-		Task: i18n.T("You are the orchestrator for project %s (%s).", p.Name, key),
+		Task: brief,
 	})
 	if err != nil {
 		return ProjectSession{}, err
