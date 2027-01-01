@@ -292,6 +292,8 @@ func (r *runner) dispatch(ctx context.Context, args []string) error {
 	c := newCmd(name)
 	var (
 		labels          multi
+		priority        = c.fs.String("priority", "", "")
+		before          = c.fs.String("before", "", "")
 		color           = c.fs.String("color", "#3478FF", "")
 		ticket          = c.fs.String("ticket", "", "")
 		projectTemplate = c.fs.String("template", "", "")
@@ -361,8 +363,18 @@ func (r *runner) dispatch(ctx context.Context, args []string) error {
 		return usageErr("usage: %s", cmd.usage())
 	}
 
+	if cmd.requiredFlags {
+		for _, spec := range cmd.flags {
+			if c.fs.Lookup(strings.Fields(spec)[0]).Value.String() == "" {
+				return usageErr("usage: %s", cmd.usage())
+			}
+		}
+	}
 	if prefix != nil && *prefix == "" && name != "project rename" {
 		return usageErr("usage: %s", cmd.usage())
+	}
+	if strings.HasPrefix(name, "queue ") {
+		return r.queue(ctx, cmd, pos, *project, *priority, *before)
 	}
 	if strings.HasPrefix(name, "label ") {
 		return r.label(ctx, cmd, pos, *color)
