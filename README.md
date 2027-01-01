@@ -155,6 +155,37 @@ request start a fresh session. If Herdr is unavailable, retry when it is back.
 In `tq board`, each project can include the saved `session_space` for filtering
 and `session_tab` for navigation when the terminal is live in that Space.
 
+### Project summaries and answers in chat
+
+Ask “What needs my attention?” for a fresh summary of the selected project. The
+orchestrator reads `tq list` and checks details with `tq show` on demand. It never polls.
+Recovery and summaries leave questions, agents and stages unchanged.
+
+- Open questions include their request IDs. Blockers include reasons and unmet dependencies.
+- Active tasks show stages, handlers and current agent run IDs when available.
+- Completed tasks show the latest five by last activity. Ask “Show five more” to continue.
+  tq does not report a separate completion time.
+
+Each entry cites its task and relevant subtask, with PR or ticket links when available.
+The summary reports totals, limits and missing data. Archived tasks are excluded.
+
+Say “Reply to question 42 with ‘Use port 443’.” The orchestrator checks the open
+question in its project, asks for clarification if needed and reports the delivery result.
+Only an explicit reply goes to the agent. Closed questions disappear on refresh.
+
+To reply to a specific open question from `tq ask`, use the project key and request ID.
+
+```sh
+tq answer 42 --project example-app --answer "Use port 443" --json
+```
+
+A successful send returns `{"request":42,"sent":true}` and closes that question.
+If the board refresh marker cannot be updated after delivery, the command still exits
+successfully and includes a `warning` in the receipt. Refresh the board manually.
+If the original agent session is unavailable or sending fails, the question stays open.
+The command never starts an agent or changes stages. It rejects other request types
+and questions that are already closed.
+
 ### Manage the backlog from project chat
 
 Ask the orchestrator to “Find tasks about CSV export and create one if needed.”
@@ -170,19 +201,6 @@ Say “Open the Planner for TASK-1” to hand it off. Only an explicit request t
 `tq session TASK-1 --json`. The orchestrator tells you whether it opened a new Planner
 or reused the live one. Agree on the plan with the Planner before it adds subtasks.
 The orchestrator leaves stages and execution to the existing workflow.
-
-To reply to a specific open question from `tq ask`, use the project key and request ID.
-
-```sh
-tq answer 42 --project example-app --answer "Use port 443" --json
-```
-
-A successful send returns `{"request":42,"sent":true}` and closes that question.
-If the board refresh marker cannot be updated after delivery, the command still exits
-successfully and includes a `warning` in the receipt. Refresh the board manually.
-If the original agent session is unavailable or sending fails, the question stays open.
-The command never starts an agent or changes stages. It rejects other request types
-and questions that are already closed.
 
 ### Local task keys
 
