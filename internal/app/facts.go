@@ -72,11 +72,14 @@ func (a *App) watchTargets(ctx context.Context, forPRs bool) ([]WatchTarget, err
 				if s.Status != model.SubActive {
 					continue
 				}
-				st, _ := a.cfg.Routes[s.Route].Stage(s.Stage)
-				ws := WatchSub{Suffix: s.Suffix, Until: st.Until, Signal: st.Signal, Release: a.cfg.Routes[s.Route].Release(), StartAfter: st.StartAfter, Phase: s.Phase,
-					Branch: branchName(t, s)}
-				if s.Repo != "" {
-					ws.Clone = config.Expand(s.Repo)
+				route := a.cfg.Routes[s.Route]
+				st, _ := route.Stage(s.Stage)
+				ws := WatchSub{Suffix: s.Suffix, Until: st.Until, Signal: st.Signal, Release: route.Release(), StartAfter: st.StartAfter, Phase: s.Phase}
+				if !forPRs || route.DiscoversPRs() {
+					ws.Branch = branchName(t, s)
+					if s.Repo != "" {
+						ws.Clone = config.Expand(s.Repo)
+					}
 				}
 				for _, c := range commits {
 					if c.Sub == s.Suffix {

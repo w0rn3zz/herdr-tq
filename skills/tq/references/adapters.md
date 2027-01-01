@@ -76,6 +76,11 @@ Task on stdin:
   `prs` adapter reported it;
 - `commits` — what a `push = true` stage pushed to the default branch without a PR (`repo` — origin URL).
 
+In a `prs` request, tq includes branch discovery fields only if some stage in the route has
+`skill = "tq/open-pr"` or `until = "prs_merged"`. Other requests keep their usual fields.
+Always refresh linked PRs, even without `branch` or `clone`. If a clone has no `origin`, skip
+only that branch and continue with the other subtasks. Report other Git errors.
+
 While a task is in progress, only the `prs` request can also include finished subtasks in `subs`.
 For each such subtask, tq sends only its known open PRs in `prs` and omits `branch` and `clone`.
 Refresh the supplied URLs without branch discovery. Keep the same repository, number and subtask.

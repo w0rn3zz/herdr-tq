@@ -74,6 +74,7 @@ func (g *GitHub) repoOf(ctx context.Context, clone string) (string, bool, error)
 type GitHubPRs struct{ *GitHub }
 
 func (g GitHubPRs) Find(ctx context.Context, t facts.WatchTarget) ([]facts.PRFact, error) {
+	var gitErr error
 	var refs []mrRef
 	seen := map[string]bool{}
 	add := func(r mrRef) {
@@ -88,11 +89,15 @@ func (g GitHubPRs) Find(ctx context.Context, t facts.WatchTarget) ([]facts.PRFac
 				add(mrRef{ref.RepoPath(), ref.Number, s.Suffix, "agent"})
 			}
 		}
+		if s.Branch == "" {
+			continue
+		}
 		repo, ok, err := g.repoOf(ctx, s.Clone)
 		if err != nil {
-			return nil, i18n.Errorf("%s: clone origin: %w", s.Suffix, err)
+			gitErr = errors.Join(gitErr, i18n.Errorf("%s: clone origin: %w", s.Suffix, err))
+			continue
 		}
-		if !ok || s.Branch == "" {
+		if !ok {
 			continue
 		}
 		owner, _, _ := strings.Cut(repo, "/")
@@ -100,7 +105,7 @@ func (g GitHubPRs) Find(ctx context.Context, t facts.WatchTarget) ([]facts.PRFac
 			Number int `json:"number"`
 		}
 		if err := g.get(ctx, &prs, fmt.Sprintf("repos/%s/pulls?state=all&head=%s", repo, url.QueryEscape(owner+":"+s.Branch))); err != nil {
-			return nil, err
+			return nil, errors.Join(gitErr, err)
 		}
 		for _, p := range prs {
 			add(mrRef{repo, p.Number, s.Suffix, "branch"})
@@ -110,11 +115,11 @@ func (g GitHubPRs) Find(ctx context.Context, t facts.WatchTarget) ([]facts.PRFac
 	for _, r := range refs {
 		f, err := g.pr(ctx, r)
 		if err != nil {
-			return out, err
+			return out, errors.Join(gitErr, err)
 		}
 		out = append(out, f)
 	}
-	return out, nil
+	return out, gitErr
 }
 
 func (g GitHubPRs) pr(ctx context.Context, r mrRef) (facts.PRFact, error) {
