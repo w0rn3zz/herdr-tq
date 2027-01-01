@@ -142,6 +142,22 @@ request start a fresh session. If Herdr is unavailable, retry when it is back.
 In `tq board`, each project can include the saved `session_space` for filtering
 and `session_tab` for navigation when the terminal is live in that Space.
 
+### Manage the backlog from project chat
+
+Ask the orchestrator to “Find tasks about CSV export and create one if needed.”
+It searches only the project from its brief and asks you to choose if similar tasks
+exist. It creates local tasks with `tq new --project` and uses the key returned by tq.
+
+You can then say “Add UTF-8 support to the acceptance criteria for TASK-1.”
+The orchestrator updates `DESCRIPTION.md` in the local task folder, keeping decisions,
+notes and checklist progress. It checks project membership before acting and stops
+if the task belongs elsewhere.
+
+Say “Open the Planner for TASK-1” to hand it off. Only an explicit request triggers
+`tq session TASK-1 --json`. The orchestrator tells you whether it opened a new Planner
+or reused the live one. Agree on the plan with the Planner before it adds subtasks.
+The orchestrator leaves stages and execution to the existing workflow.
+
 ### Local task keys
 
 New local tasks start at `TASK-1`. Set `task_prefix = "TEAM"` at the top level of

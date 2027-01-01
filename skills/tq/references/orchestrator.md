@@ -52,3 +52,78 @@ and stages. State totals when lists are truncated and say when there are no acti
   outcomes from pending checks. Do not relay messages or run a queue.
 - Never poll the project. On return, continue the conversation. Refresh only what matters
   and reread instructions only after a change or when a specific question requires it.
+
+## Find or create a backlog task
+
+Search only the project from the brief, even when the user gives an exact task key.
+Before creating anything, check for similar work beyond the startup summary. Search by
+distinctive words and synonyms, then compare intent. Include completed work with `--all`.
+Use a separate project-scoped `--archived` search if the user asks about the archive.
+
+```sh
+set -o pipefail
+term=export
+tq list --project "$key" --all --json | jq --arg term "$term" '
+  map(select(.title | test($term; "i")))
+  | map({key,title,status})'
+```
+
+If several tasks fit or a new request might duplicate one, show the matching keys and
+titles and ask which to use or whether to create a separate task. Wait for the answer.
+A failed search is no evidence that the backlog is empty.
+
+When the user wants a new task and the choice is clear, pass the project explicitly.
+Keep the returned task key separate from the project key.
+
+```sh
+task=$(tq new "$title" --project "$key" --json | jq -er --arg p "$key" '
+  select(.created and .task.project == $p) | .task.key | strings | select(length > 0)')
+```
+
+If creation or parsing fails, stop and check the project list before retrying.
+Never guess the key from a prefix or counter.
+
+## Check ownership and refine the description
+
+For an existing task set `task` to its exact key. Before reading details, check the key
+against the current project list. Repeat the check immediately before editing or handing
+off, even for a task created here. A task may have moved.
+
+```sh
+check_task() {
+  tq list --project "$key" --all --json | jq -e --arg t "$task" --arg p "$key" '
+    any(.[]; .key == $t and .project == $p)' >/dev/null || return 1
+  tq show "$task" --json | jq -e --arg t "$task" --arg p "$key" '
+    select(.key == $t and .project == $p) | {key,title,ticket,status}'
+}
+check_task
+```
+
+On failure or a missing match, stop. Explain that you cannot verify the task in this
+project. Never look it up globally, move it, access its files or open its Planner.
+
+For a local task (no `ticket`), use `tq dir show "$task"` to get its folder. Create
+`DESCRIPTION.md` there from the request in the user's language using the
+[local task template](plan.md#local-task-description). For refinements, read the current
+file first and edit only the relevant parts. Preserve agreed decisions, notes, checklist
+items and their checked states. Ask before changing a conflicting decision. Leave the
+board checklist intact. Report the task key and what changed. Stop here unless the user
+explicitly requested a handoff.
+
+## Hand off to the task Planner
+
+Only on the user's explicit request for this task, run the ownership check and open the
+Planner. Use the same command for a repeat request.
+
+```sh
+check_task >/dev/null && tq session "$task" --json
+```
+
+On success verify `.task` matches and report the task key and the result:
+`reused: false` means a new Planner opened, `reused: true` means the existing Planner
+was reused. If the command fails or the result is unclear, report that and stop.
+Never launch a replacement yourself.
+
+The Planner agrees the plan separately with the user before `tq sub add`. A handoff
+does not approve a plan. Never create subtasks, move stages or start stage agents
+from the orchestrator.
