@@ -2,7 +2,8 @@
 name: tq
 description: >-
   Everything about tq, the task board for Herdr app: install and configure it (routes, agents, adapters to
-  GitLab/GitHub/your deploys, writing an adapter), manage projects and repositories, plan a task into subtasks and bring tasks from the tracker, and
+  GitLab/GitHub/your deploys, writing an adapter), coordinate a project as its orchestrator,
+  manage projects and repositories, plan a task into subtasks and bring tasks from the tracker, and
   work on a stage when tq launches you as an agent (dev, review, test, PR, push, CI, review comments,
   research, post-release observation). Triggers: "set up tq", "tq setup", "connect tq to our deploys",
   "write a tq adapter", "put KEY on the board", "break down the task", "what am I working on", a brief
@@ -18,6 +19,7 @@ person, agents or the watcher. Read the section for what you are doing:
 | You are | Read |
 |---|---|
 | installing or configuring tq | `references/setup.md`; adapters — `references/adapters.md` |
+| coordinating a project as its orchestrator | `references/orchestrator.md` |
 | managing projects and labels, creating local tasks, planning tasks, bringing tasks from the tracker | `references/plan.md` |
 | an agent on a stage — the brief from tq names the section | `references/<section>.md`: `documents`, `dev`, `review`, `test`, `open-pr`, `push`, `ci`, `pr`, `research`, `observe` |
 
