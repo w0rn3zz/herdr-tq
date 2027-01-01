@@ -136,6 +136,8 @@ func setupCodexResume(t *testing.T) (func(string) string, string) {
 	mustRun(t, "project", "new", "Demo")
 	t.Setenv("PATH", dir)
 	t.Setenv("FAIL_ONCE", "")
+	t.Setenv("TQ_TEST_T2_ERROR", "")
+	t.Setenv("TQ_TEST_READ_MISSING", "")
 	t.Setenv("CODEX_THREAD_ID", "01a00000-0000-7000-8000-000000000001")
 	for name, script := range map[string]string{
 		"herdr-app": `
@@ -155,6 +157,10 @@ func setupCodexResume(t *testing.T) (func(string) string, string) {
  case "$1 $2" in
  "get t1") echo '{"error":{"kind":"not_found"}}' >&2; exit 1 ;;
  "get t2")
+   if [ -n "$TQ_TEST_T2_ERROR" ]; then
+     printf '{"error":{"kind":"%s"}}' "$TQ_TEST_T2_ERROR" >&2
+     exit 1
+   fi
    if [ "$FAIL_ONCE" = get ]; then
      if [ "$CONFIRMED" = yes ]; then turn=1
      elif [ -f "$TQ_HOME/polled" ]; then echo unavailable >&2; exit 1
@@ -164,7 +170,9 @@ func setupCodexResume(t *testing.T) (func(string) string, string) {
      exit 0
    fi
    echo '{"state":"live","turn":0,"foreground":{"name":"zsh"},"labels":{"herdr.space":"s2"}}' ;;
- "read t2") printf '{"text":"ERROR: No saved session found with ID %s. Run codex resume without an ID"}' "$CODEX_THREAD_ID" ;;
+ "read t2")
+   if [ "$TQ_TEST_READ_MISSING" = yes ]; then echo '{"error":{"kind":"not_found"}}' >&2; exit 1; fi
+   printf '{"text":"ERROR: No saved session found with ID %s. Run codex resume without an ID"}' "$CODEX_THREAD_ID" ;;
  "get t3") echo '{"state":"live","turn":1,"foreground":{"name":"codex"},"labels":{"herdr.space":"s3"}}' ;;
  *) exit 1 ;;
  esac`,
@@ -211,6 +219,11 @@ func TestCodexResumeRetryRead(t *testing.T) {
 	if out, code := run(t, "project", "session", "demo"); code == 0 || !strings.Contains(out, "unavailable") {
 		t.Fatal(out)
 	}
+	t.Setenv("TQ_TEST_READ_MISSING", "yes")
+	if out, code := run(t, "project", "session", "demo"); code == 0 {
+		t.Fatalf("assumed terminal loss from hc read: %s", out)
+	}
+	t.Setenv("TQ_TEST_READ_MISSING", "")
 	for range 2 {
 		if out := mustRun(t, "project", "session", "demo", "--json"); !strings.Contains(out, `"t3"`) {
 			t.Fatal(out)
@@ -238,5 +251,32 @@ func TestCodexResumeRetryGet(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(os.Getenv("TQ_HOME"), "start3")); !os.IsNotExist(err) {
 		t.Fatal("unexpected launch")
+	}
+}
+
+func TestCodexResumeTerminalDisappears(t *testing.T) {
+	start, _ := setupCodexResume(t)
+	t.Setenv("FAIL_ONCE", "get")
+	t.Setenv("TQ_TEST_T2_ERROR", "unavailable")
+	for range 2 {
+		if out, code := run(t, "project", "session", "demo"); code == 0 || !strings.Contains(out, "unavailable") {
+			t.Fatalf("expected outage: %s", out)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(os.Getenv("TQ_HOME"), "start3")); !os.IsNotExist(err) {
+		t.Fatal("launched during outage")
+	}
+	t.Setenv("TQ_TEST_T2_ERROR", "not_found")
+	for _, reused := range []bool{false, true} {
+		var session app.ProjectSession
+		out := mustRun(t, "project", "session", "demo", "--json")
+		if json.Unmarshal([]byte(out), &session) != nil || session.Terminal != "t3" || session.Reused != reused {
+			t.Fatal(out)
+		}
+	}
+	for _, n := range []string{"2", "3"} {
+		if !strings.Contains(start(n), `"resume","`+os.Getenv("CODEX_THREAD_ID")+`"`) || strings.Contains(start(n), "history is unavailable") {
+			t.Fatalf("expected exact resume in t%s", n)
+		}
 	}
 }

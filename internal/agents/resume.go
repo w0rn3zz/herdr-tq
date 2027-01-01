@@ -26,6 +26,10 @@ func (a Herdr) ResumeMissing(ctx context.Context, h Handle, agent, id string) (b
 		}
 		if !st.Live || shells[st.Foreground] {
 			out, err := run(ctx, "hc", "read", h.Terminal, "--json", "--lines", "20")
+			// Only hc get can confirm that the terminal itself disappeared.
+			if TerminalMissing(err) {
+				break
+			}
 			if err != nil {
 				return false, err
 			}

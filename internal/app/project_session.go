@@ -56,7 +56,10 @@ func (a *App) StartProjectSession(ctx context.Context, key string) (ProjectSessi
 	if p.SessionPending {
 		return ProjectSession{}, i18n.Errorf("Herdr did not confirm the launch. Verify that no orchestrator is running before using tq project session %s clear-pending", key)
 	}
-	if live, err := a.projectSessionLive(ctx, p); err != nil {
+	if live, err := a.projectSessionLive(ctx, p); agents.TerminalMissing(err) {
+		// A vanished terminal says nothing about the saved conversation.
+		p.SessionVerifying = false
+	} else if err != nil {
 		return ProjectSession{}, err
 	} else if live {
 		return ProjectSession{Project: key, Terminal: p.SessionTerminal, Space: p.SessionSpace, Reused: true}, nil
@@ -173,9 +176,6 @@ func (a *App) projectSessionLive(ctx context.Context, p store.Project) (bool, er
 	}
 	if p.SessionTerminal != "" && p.SessionSpace != "" {
 		st, err := a.Runtime.Exec.State(ctx, p.SessionTerminal)
-		if agents.TerminalMissing(err) {
-			return false, nil
-		}
 		if err != nil {
 			return false, err
 		}
