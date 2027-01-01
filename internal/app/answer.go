@@ -53,6 +53,9 @@ func (a *App) sendAnswer(ctx context.Context, tx *store.Tx, t store.Task, r stor
 	} else if run.Mode == model.RunBackground || state.Space != s.Space {
 		return unavailable
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	text := i18n.T("The human's answer to your question #%d: %s", r.ID, answer)
 	if err := a.Runtime.Exec.Send(ctx, run.Terminal, text); err != nil {
 		return i18n.Errorf("could not send the answer to question %d: %w", r.ID, err)

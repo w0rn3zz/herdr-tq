@@ -316,7 +316,15 @@ func (a *App) resolve(ctx context.Context, id int64, answer, project string) (Ta
 	var out TaskView
 	var deliverTo string
 	var decided *moved
-	err := a.store.Write(ctx, func(tx *store.Tx) error {
+	if err := ctx.Err(); err != nil {
+		return out, err
+	}
+	// BeginTx binds rollback to its context. Once Send succeeds, caller cancellation
+	// must not undo the answer and allow another delivery.
+	err := a.store.Write(context.WithoutCancel(ctx), func(tx *store.Tx) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		r, err := tx.RequestByID(id)
 		if err != nil {
 			return err
@@ -390,7 +398,7 @@ func (a *App) resolve(ctx context.Context, id int64, answer, project string) (Ta
 		if r.Kind == model.ReqQuestion {
 			return a.sendAnswer(ctx, tx, t, r, answer)
 		}
-		return nil
+		return ctx.Err()
 	})
 	if err == nil && decided != nil {
 		var started RunStarted

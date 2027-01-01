@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -49,6 +50,11 @@ func TestAnswerRetry(t *testing.T) {
 	if sent := h.sent(g.Terminal); len(sent) != 1 || !strings.Contains(sent[0], fmt.Sprintf("#%d: 443", id)) {
 		t.Fatalf("messages: %v", sent)
 	}
+	checkAnswerEvent(t, h, id)
+}
+
+func checkAnswerEvent(t *testing.T, h *harness, id int64) {
+	t.Helper()
 	count := 0
 	for _, event := range must(h.a.Log(h.ctx, "PROJ-7", 50))(t) {
 		if event.Type == "request.answered" {
@@ -146,6 +152,72 @@ func TestAnswerPreservesOtherQuestionAfterWatch(t *testing.T) {
 				t.Fatalf("want open question %d, got %+v", other, v.Requests)
 			}
 			must(h.a.Resolve(h.ctx, other, "confirmed"))(t)
+		})
+	}
+}
+
+type cancelAfterState struct {
+	agents.Executor
+	cancel context.CancelFunc
+}
+
+func (e cancelAfterState) State(ctx context.Context, term string) (agents.State, error) {
+	state, err := e.Executor.State(ctx, term)
+	e.cancel()
+	return state, err
+}
+
+type cancelAfterSend struct {
+	agents.Executor
+	cancel context.CancelFunc
+}
+
+func (e cancelAfterSend) Send(ctx context.Context, term, text string) error {
+	err := e.Executor.Send(ctx, term, text)
+	e.cancel()
+	return err
+}
+
+func TestAnswerCancellation(t *testing.T) {
+	for _, source := range []string{"chat", "board"} {
+		t.Run(source, func(t *testing.T) {
+			h, g, id := projectQuestion(t)
+			answer := func(ctx context.Context) error {
+				if source == "chat" {
+					return h.a.Answer(ctx, "demo", id, "443")
+				}
+				_, err := h.a.Resolve(ctx, id, "443")
+				return err
+			}
+			cancelled, stop := context.WithCancel(h.ctx)
+			stop()
+			if err := answer(cancelled); !errors.Is(err, context.Canceled) || len(h.sent(g.Terminal)) != 0 {
+				t.Fatalf("cancelled before delivery: %v, sent: %v", err, h.fx.sent)
+			}
+			checking, cancelCheck := context.WithCancel(h.ctx)
+			defer cancelCheck()
+			h.a.Runtime.Exec = cancelAfterState{h.fx, cancelCheck}
+			if err := answer(checking); !errors.Is(err, context.Canceled) || len(h.sent(g.Terminal)) != 0 {
+				t.Fatalf("cancelled during terminal check: %v, sent: %v", err, h.fx.sent)
+			}
+			deliver := func() error {
+				ctx, cancel := context.WithCancel(h.ctx)
+				defer cancel()
+				h.a.Runtime.Exec = cancelAfterSend{h.fx, cancel}
+				return answer(ctx)
+			}
+			h.fx.sendErr = errors.New("send failed")
+			if err := deliver(); !errors.Is(err, h.fx.sendErr) || len(h.show("PROJ-7").Requests) != 1 {
+				t.Fatalf("failed delivery: %v", err)
+			}
+			h.fx.sendErr = nil
+			if err := deliver(); err != nil {
+				t.Fatalf("cancelled after successful delivery: %v", err)
+			}
+			if len(h.show("PROJ-7").Requests) != 0 || answer(h.ctx) == nil || len(h.sent(g.Terminal)) != 1 {
+				t.Fatalf("expected one delivery and a closed question, sent: %v", h.fx.sent)
+			}
+			checkAnswerEvent(t, h, id)
 		})
 	}
 }
