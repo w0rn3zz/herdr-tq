@@ -46,11 +46,12 @@ func (a *App) sendAnswer(ctx context.Context, tx *store.Tx, t store.Task, r stor
 	if !state.Live {
 		return unavailable
 	}
-	if run.Mode == model.RunBackground {
-		if state.Space != "" || !strings.HasPrefix(state.TQLabel, spacePrefix(t, s)) {
+	// Herdr.Start falls back to hc run --bg even for a tab when the app is closed.
+	if state.Space == "" {
+		if !strings.HasPrefix(state.TQLabel, spacePrefix(t, s)) {
 			return unavailable
 		}
-	} else if s.Space == "" || state.Space != s.Space {
+	} else if run.Mode == model.RunBackground || state.Space != s.Space {
 		return unavailable
 	}
 	argv := strings.Fields(run.Agent)

@@ -13,6 +13,12 @@ import (
 )
 
 func TestAnswerCLI(t *testing.T) {
+	for _, mode := range []string{"background", "tab"} {
+		t.Run(mode, func(t *testing.T) { answerWithoutSpace(t, mode) })
+	}
+}
+
+func answerWithoutSpace(t *testing.T, mode string) {
 	dir := setup(t)
 	mustRun(t, "project", "new", "Demo")
 	mustRun(t, "project", "new", "Other")
@@ -27,15 +33,20 @@ func TestAnswerCLI(t *testing.T) {
 	}
 	defer db.Close()
 	_, err = db.Exec(`INSERT INTO runs (sub_id, stage, mode, agent, terminal, status, started_at)
-		SELECT id, stage, 'background', 'codex', 't7', 'running', '2026-12-03T10:00:00Z' FROM subtasks`)
+		SELECT id, stage, ?, 'codex', 't7', 'running', '2026-12-03T10:00:00Z' FROM subtasks`, mode)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var q struct{ Request int64 }
-	if err := json.Unmarshal([]byte(mustRun(t, "ask", "Port?", "--run", "1", "--json")), &q); err != nil {
-		t.Fatal(err)
+	ask := func(text string) int64 {
+		t.Helper()
+		var q struct{ Request int64 }
+		if err := json.Unmarshal([]byte(mustRun(t, "ask", text, "--run", "1", "--json")), &q); err != nil {
+			t.Fatal(err)
+		}
+		return q.Request
 	}
-	id := fmt.Sprint(q.Request)
+	request := ask("Port?")
+	id := fmt.Sprint(request)
 	for _, args := range [][]string{
 		{id, "--answer", "80"},
 		{id, comments, "--project", "demo", "--answer", "80"},
@@ -77,11 +88,13 @@ esac`
 		Request int64
 		Sent    bool
 	}
-	if json.Unmarshal([]byte(out), &receipt) != nil || !receipt.Sent || receipt.Request != q.Request {
+	if json.Unmarshal([]byte(out), &receipt) != nil || !receipt.Sent || receipt.Request != request {
 		t.Fatal(out)
 	}
+	boardID := fmt.Sprint(ask("Host?"))
+	mustRun(t, "resolve", boardID, "--answer", "example.com")
 	sent, err := os.ReadFile(filepath.Join(dir, "sent"))
-	if err != nil || !strings.Contains(string(sent), "#"+id+": 443") {
+	if err != nil || !strings.Contains(string(sent), "#"+id+": 443") || !strings.Contains(string(sent), "#"+boardID+": example.com") {
 		t.Fatalf("sent: %s, %v", sent, err)
 	}
 	mustRun(t, "resolve", comments)

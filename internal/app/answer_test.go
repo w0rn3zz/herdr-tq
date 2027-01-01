@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
+	"go.asvdev.tech/herdr-tq/internal/agents"
 	"go.asvdev.tech/herdr-tq/internal/model"
 	"go.asvdev.tech/herdr-tq/internal/store"
 )
@@ -121,5 +123,29 @@ func TestAnswerConcurrent(t *testing.T) {
 	a, b := <-done, <-done
 	if (a == nil) == (b == nil) || len(h.sent(g.Terminal)) != 1 || len(h.show("PROJ-7").Requests) != 0 {
 		t.Fatalf("results: %v, %v, sent: %v", a, b, h.fx.sent)
+	}
+}
+
+func TestAnswerPreservesOtherQuestionAfterWatch(t *testing.T) {
+	for _, first := range []bool{true, false} {
+		t.Run(fmt.Sprintf("answerFirst=%t", first), func(t *testing.T) {
+			h, g, id := projectQuestion(t)
+			other := g.ask("Which host?")
+			if !first {
+				id, other = other, id
+			}
+			if err := h.a.Answer(h.ctx, "demo", id, "confirmed"); err != nil {
+				t.Fatal(err)
+			}
+			state := must(h.fx.State(h.ctx, g.Terminal))(t)
+			state.State, state.Since = agents.Working, time.Now().Add(time.Second)
+			h.a.Runtime.Exec = &stateExec{fakeExec: *h.fx, state: state}
+			h.watch()
+			h.watch()
+			if v := h.show("PROJ-7"); len(v.Requests) != 1 || v.Requests[0].ID != other {
+				t.Fatalf("want open question %d, got %+v", other, v.Requests)
+			}
+			must(h.a.Resolve(h.ctx, other, "confirmed"))(t)
+		})
 	}
 }

@@ -131,12 +131,12 @@ func (a *App) judgeRun(ctx context.Context, r store.Run, st agents.State, now ti
 					t.Key(), s.Suffix, s.Repo)
 			}
 		case st.State == agents.Working:
-			// The agent works again after a question, so I answered in the tab or from the phone.
-			if q, err := tx.OpenRequest(t.ID, s.ID, model.ReqQuestion); err == nil && st.Since.After(q.CreatedAt) {
-				if _, err := tx.CloseRequests(t.ID, &s.ID, model.ReqQuestion); err != nil {
-					return err
-				}
-				if err := tx.AddEvent(t.ID, &s.ID, a.Actor, "request.answered_in_tab", payload(map[string]any{"request": q.ID})); err != nil {
+			id, err := tx.CloseQuestionInTab(r.ID, st.Since)
+			if err != nil {
+				return err
+			}
+			if id != 0 {
+				if err := tx.AddEvent(t.ID, &s.ID, a.Actor, "request.answered_in_tab", payload(map[string]any{"request": id})); err != nil {
 					return err
 				}
 			}
