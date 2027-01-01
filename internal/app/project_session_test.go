@@ -35,6 +35,8 @@ func TestProjectSessionIsolation(t *testing.T) {
 	checkBrief := func(brief, key, other string) {
 		t.Helper()
 		if !strings.Contains(brief, "("+key+")") || !strings.Contains(brief, "references/orchestrator.md") ||
+			!strings.Contains(brief, "without chat history") || !strings.Contains(brief, "saved decisions") ||
+			!strings.Contains(brief, "Flag gaps") || !strings.Contains(brief, "do not start") ||
 			strings.Contains(brief, other) || strings.Contains(brief, "PROJ-9") {
 			t.Fatalf("unexpected %s brief: %s", key, brief)
 		}

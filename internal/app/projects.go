@@ -231,3 +231,37 @@ func (a *App) ProjectCounts(ctx context.Context, key string) (active, done int, 
 	})
 	return
 }
+
+func (a *App) AddProjectDecision(ctx context.Context, key, text string) (store.ProjectDecision, error) {
+	var d store.ProjectDecision
+	text = strings.TrimSpace(text)
+	if text == "" || !utf8.ValidString(text) || utf8.RuneCountInString(text) > 500 || strings.IndexFunc(text, unicode.IsControl) >= 0 || strings.ContainsAny(text, "\u2028\u2029") {
+		return d, usage("enter a decision on one line (1 to 500 characters)")
+	}
+	err := a.store.Write(ctx, func(tx *store.Tx) error {
+		p, err := activeProject(tx, key)
+		if err != nil {
+			return err
+		}
+		d, err = tx.AddProjectDecision(p.Key, text)
+		return err
+	})
+	return d, err
+}
+
+func (a *App) ProjectDecisions(ctx context.Context, key string) ([]store.ProjectDecision, error) {
+	var out []store.ProjectDecision
+	err := a.store.Read(ctx, func(tx *store.Tx) error {
+		ps, err := tx.Projects()
+		if err != nil {
+			return err
+		}
+		p, err := ProjectByKey(ps, key)
+		if err != nil {
+			return err
+		}
+		out, err = tx.ProjectDecisions(p.Key)
+		return err
+	})
+	return out, err
+}

@@ -2,7 +2,12 @@ package i18n
 
 func init() {
 	register("ru", map[string]string{
-		"Follow skill %s. Use the project key for each JSON query. Check project details and repositories, read available root instructions, then summarize active tasks and flag where I am needed.": "Работай по скиллу %s. В каждом JSON-запросе указывай ключ проекта. Проверь сведения о проекте и репозитории, прочитай доступные корневые инструкции, затем кратко опиши активные задачи и отметь, где нужно моё участие.",
+		"Follow skill %s. Use the project key for each JSON query. Restore context even without chat history. Check project details, repositories and root instructions. Show saved decisions alongside current tasks, stages, blockers and open questions. Flag gaps and where I am needed. During recovery do not start a Planner or agents, change stages or relay answers.": "Работай по скиллу %s. В каждом JSON-запросе указывай ключ проекта. Восстанови контекст даже без истории диалога. Проверь сведения о проекте, репозитории и корневые инструкции. Покажи сохранённые решения вместе с текущими задачами, стадиями, блокировками и открытыми вопросами. Отметь пробелы и где нужно моё участие. При восстановлении не запускай планировщика и исполнителей, не меняй стадии и не передавай ответы.",
+
+		"add|list <project> [<text>]":                         "add|list <проект> [<текст>]",
+		"record an agreed decision or list project decisions": "записать согласованное решение или показать решения проекта",
+		"enter a decision on one line (1 to 500 characters)":  "введите решение одной строкой (от 1 до 500 символов)",
+		"No saved decisions":                                  "Нет сохранённых решений",
 
 		"hc get: unknown terminal state %q":                    "hc get: неизвестное состояние терминала %q",
 		"No Space ID saved for live terminal %s":               "Для работающего терминала %s не сохранён ID Space",

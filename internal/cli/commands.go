@@ -44,6 +44,7 @@ var commands = []command{
 	{group: "Projects", name: "project list", flags: []string{"all"}},
 	{group: "Projects", name: "project new", args: "<name>", min: 1, flags: []string{"path PATH", "prefix PREFIX"}},
 	{group: "Projects", name: "project path", args: "<project> [<path>]", min: 1, flags: []string{"clear"}},
+	{group: "Projects", name: "project decision", args: "add|list <project> [<text>]", min: 2, help: "record an agreed decision or list project decisions"},
 	{group: "Projects", name: "project session", args: "<project>", min: 1, help: "open or reuse the project orchestrator Space"},
 	{group: "Projects", name: "project current"},
 	{group: "Projects", name: "project repos", args: "<project>", min: 1},

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"go.asvdev.tech/herdr-tq/internal/app"
 	"go.asvdev.tech/herdr-tq/internal/i18n"
@@ -85,6 +86,38 @@ func (r *runner) project(ctx context.Context, cmd command, args []string, all, n
 	var p store.Project
 	var err error
 	switch op {
+	case "decision":
+		var decisions []store.ProjectDecision
+		switch {
+		case args[0] == "add" && len(args) == 3:
+			d, err := r.app.AddProjectDecision(ctx, args[1], args[2])
+			if err != nil {
+				return err
+			}
+			if r.json {
+				r.print(d)
+				return nil
+			}
+			decisions = []store.ProjectDecision{d}
+		case args[0] == "list" && len(args) == 2:
+			decisions, err = r.app.ProjectDecisions(ctx, args[1])
+			if err != nil {
+				return err
+			}
+			if r.json {
+				r.print(decisions)
+				return nil
+			}
+		default:
+			return invalid()
+		}
+		if len(decisions) == 0 {
+			fmt.Fprintln(r.out, i18n.T("No saved decisions"))
+		}
+		for _, d := range decisions {
+			fmt.Fprintln(r.out, d.CreatedAt.Format(time.RFC3339), d.Text)
+		}
+		return nil
 	case "session":
 		if len(args) != 1 {
 			return invalid()
