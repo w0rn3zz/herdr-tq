@@ -660,13 +660,24 @@ func (r *runner) dispatch(ctx context.Context, args []string) error {
 			return usageErr("request id: %s", pos[0])
 		}
 		if name == "answer" {
+			var warning string
 			if err := r.app.Answer(ctx, *project, id, *answer); err != nil {
-				return err
+				if _, ok := err.(*store.MarkerError); !ok {
+					return err
+				}
+				warning = i18n.T("Warning: the board may not refresh automatically (%s)", err)
 			}
 			if r.json {
-				r.print(map[string]any{"request": id, "sent": true})
+				receipt := map[string]any{"request": id, "sent": true}
+				if warning != "" {
+					receipt["warning"] = warning
+				}
+				r.print(receipt)
 			} else {
 				fmt.Fprintln(r.out, i18n.T("answer sent for question %d", id))
+				if warning != "" {
+					fmt.Fprintln(r.out, warning)
+				}
 			}
 			return nil
 		}

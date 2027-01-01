@@ -137,12 +137,18 @@ func (s *Store) run(ctx context.Context, fn func(*Tx) error) error {
 	return tx.Commit()
 }
 
+// MarkerError is returned only after the transaction has committed.
+type MarkerError struct{ err error }
+
+func (e *MarkerError) Error() string { return e.err.Error() }
+func (e *MarkerError) Unwrap() error { return e.err }
+
 func touch(path string, now time.Time) error {
 	if path == "" {
 		return nil
 	}
 	if err := os.WriteFile(path, []byte(now.Format(time.RFC3339Nano)+"\n"), 0o644); err != nil {
-		return i18n.Errorf("change marker file: %w", err)
+		return &MarkerError{i18n.Errorf("change marker file: %w", err)}
 	}
 	return nil
 }

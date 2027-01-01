@@ -178,6 +178,8 @@ tq answer 42 --project example-app --answer "Use port 443" --json
 ```
 
 A successful send returns `{"request":42,"sent":true}` and closes that question.
+If the board refresh marker cannot be updated after delivery, the command still exits
+successfully and includes a `warning` in the receipt. Refresh the board manually.
 If the original agent session is unavailable or sending fails, the question stays open.
 The command never starts an agent or changes stages. It rejects other request types
 and questions that are already closed.

@@ -84,11 +84,13 @@ esac`
 	}
 	writeHC(script)
 	out := mustRun(t, "answer", id, "--project", "demo", "--answer", "443", "--json")
-	var receipt struct {
+	type answerReceipt struct {
 		Request int64
 		Sent    bool
+		Warning string
 	}
-	if json.Unmarshal([]byte(out), &receipt) != nil || !receipt.Sent || receipt.Request != request {
+	var receipt answerReceipt
+	if json.Unmarshal([]byte(out), &receipt) != nil || !receipt.Sent || receipt.Request != request || receipt.Warning != "" {
 		t.Fatal(out)
 	}
 	boardID := fmt.Sprint(ask("Host?"))
@@ -119,4 +121,37 @@ esac`
 	if v := show(t, "PROJ-1"); len(v.Requests) != 0 || v.Subtasks[0].Stage != "Dev" {
 		t.Fatalf("after resolve: %+v", v)
 	}
+
+	t.Run("marker failure", func(t *testing.T) {
+		jsonID, textID := ask("Timeout?"), ask("Retries?")
+		// A directory fails writes even when tests run as root.
+		marker := filepath.Join(dir, "changed")
+		if err := os.Remove(marker); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir(marker, 0755); err != nil {
+			t.Fatal(err)
+		}
+		args := []string{"answer", fmt.Sprint(jsonID), "--project", "demo", "--answer", "30s", "--json"}
+		out := mustRun(t, args...)
+		var result answerReceipt
+		if json.Unmarshal([]byte(out), &result) != nil || !result.Sent || result.Request != jsonID || !strings.Contains(result.Warning, "change marker file") {
+			t.Fatal(out)
+		}
+		if out, code := run(t, args...); code == 0 || !strings.Contains(out, "already closed") {
+			t.Fatalf("repeat answer: %s", out)
+		}
+		out = mustRun(t, "answer", fmt.Sprint(textID), "--project", "demo", "--answer", "3")
+		if !strings.Contains(out, "answer sent") || !strings.Contains(out, "change marker file") {
+			t.Fatal(out)
+		}
+		var status, answer string
+		if err := db.QueryRow("SELECT status, answer FROM requests WHERE id = ?", jsonID).Scan(&status, &answer); err != nil || status != "answered" || answer != "30s" {
+			t.Fatalf("saved answer: %s %q, %v", status, answer, err)
+		}
+		after, err := os.ReadFile(filepath.Join(dir, "sent"))
+		if err != nil || strings.Count(string(after), fmt.Sprintf("#%d: 30s", jsonID)) != 1 {
+			t.Fatalf("delivery count: %s, %v", after, err)
+		}
+	})
 }
